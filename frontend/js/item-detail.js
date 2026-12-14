@@ -60,6 +60,7 @@ async function fetchItemDetail() {
     }
 
     const item = await response.json();
+    console.log("取得したアイテム詳細:", item);
     renderItemDetail(item);
 
     if (item.status) {
@@ -72,11 +73,9 @@ async function fetchItemDetail() {
     const isMyPost = Boolean(loginUserId && itemOwnerId && loginUserId === itemOwnerId);
 
     if (isMyPost) {
-      // ① 自分の投稿 → ステータス更新・削除を表示
       if (ownerSection) ownerSection.style.display = "block";
       if (returnSection) returnSection.style.display = "none";
     } else {
-      // ② 他人の投稿 → 削除は非表示にし、返却手続き画面（return-request.html）へのボタンを表示
       if (ownerSection) ownerSection.style.display = "none";
       if (returnSection) {
         returnSection.style.display = "block";
@@ -159,6 +158,20 @@ function renderItemDetail(item) {
     `
     : "";
 
+  // 緯度・経度があるかチェック
+  const lat = item.latitude !== undefined && item.latitude !== null ? Number(item.latitude) : null;
+  const lng = item.longitude !== undefined && item.longitude !== null ? Number(item.longitude) : null;
+  const hasCoords = lat !== null && lng !== null && !Number.isNaN(lat) && !Number.isNaN(lng);
+
+  const mapSectionHtml = hasCoords
+    ? `
+      <div style="margin-top: 20px;">
+        <h3 style="font-size: 16px; margin-bottom: 8px;">登録された場所の地図（半径200mエリア）</h3>
+        <div id="detail-map" style="width: 100%; height: 300px; border-radius: 10px; border: 1px solid #cbd5e1; z-index: 1;"></div>
+      </div>
+    `
+    : "";
+
   detailContainer.innerHTML = `
     ${imageHtml}
     ${policeNoticeHtml}
@@ -193,7 +206,29 @@ function renderItemDetail(item) {
         <td><span id="current-status-badge" class="status-badge">${escapeHtml(statusText)}</span></td>
       </tr>
     </table>
+    ${mapSectionHtml}
   `;
+
+  // 座標があれば地図を描画
+  if (hasCoords && typeof L !== "undefined") {
+    const map = L.map("detail-map").setView([lat, lng], 16);
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+
+    L.marker([lat, lng])
+      .addTo(map)
+      .bindPopup(escapeHtml(item.location || "登録場所"))
+      .openPopup();
+
+    L.circle([lat, lng], {
+      radius: 200,
+      color: "#0284c7",
+      fillColor: "#38bdf8",
+      fillOpacity: 0.2
+    }).addTo(map);
+  }
 }
 
 async function updateStatus() {
