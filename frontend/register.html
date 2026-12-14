@@ -6,7 +6,7 @@
   <title>落し物・拾得物登録 | FIND IT</title>
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/register.css">
-  <!-- Leaflet（地図ライブラリ）の読み込み -->
+  <script src="js/api.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
 </head>
@@ -63,6 +63,27 @@
           </div>
         </div>
 
+        <!-- 画像アップロード ＆ AI自動入力補助 -->
+        <div class="form-group">
+          <label class="form-label" for="image">
+            画像 <span class="badge-optional">任意</span>
+          </label>
+          <div class="file-drop-box">
+            <input type="file" id="image" name="image" accept=".jpg, .jpeg, .png, .webp" class="file-input">
+            <p class="file-hint">JPG, PNG, WEBP形式（最大5MB）※写真があるとAI画像照合の精度が上がります</p>
+            <div style="margin-top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <button
+                type="button"
+                id="aiAutoFillBtn"
+                style="padding: 8px 14px; background: linear-gradient(135deg, #0284c7, #0d9488); color: #fff; border: none; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer;"
+              >
+                ✨ AIで画像から名称・カテゴリ・特徴を自動入力
+              </button>
+              <span id="aiAutoFillStatus" style="font-size: 12.5px; font-weight: 600; color: #0284c7;"></span>
+            </div>
+          </div>
+        </div>
+
         <!-- 物の名称 -->
         <div class="form-group">
           <label class="form-label" for="name">
@@ -99,7 +120,7 @@
           </div>
         </div>
 
-        <!-- 貴重品（財布・スマホ・鍵・カード類）拾得時のみ自動表示される警告＆交番入力欄 -->
+        <!-- 貴重品拾得時のみ自動表示される警告＆交番入力欄 -->
         <div id="policeNoticeBox" style="display: none; background: #fffbeb; border: 1px solid #f59e0b; border-radius: 12px; padding: 16px; margin-bottom: 18px;">
           <p style="margin: 0 0 8px; font-size: 14px; font-weight: 800; color: #b45309;">
             ⚠️ 貴重品の拾得に関する重要なお知らせ
@@ -119,17 +140,6 @@
               maxlength="100"
               placeholder="例：岡山駅前交番、岡山中央警察署 遺失物係"
             >
-          </div>
-        </div>
-
-        <!-- 画像アップロード -->
-        <div class="form-group">
-          <label class="form-label" for="image">
-            画像 <span class="badge-optional">任意</span>
-          </label>
-          <div class="file-drop-box">
-            <input type="file" id="image" name="image" accept=".jpg, .jpeg, .png, .webp" class="file-input">
-            <p class="file-hint">JPG, PNG, WEBP形式（最大5MB）※写真があるとAI画像照合の精度が上がります</p>
           </div>
         </div>
 
@@ -156,12 +166,29 @@
           <input type="hidden" id="longitude" name="longitude">
         </div>
 
-        <!-- 特徴・説明 -->
+        <!-- 特徴・説明（公開） -->
         <div class="form-group">
           <label class="form-label" for="description">
-            特徴・説明 <span class="badge-optional">任意</span>
+            公開する特徴・説明 <span class="badge-optional">任意</span>
           </label>
-          <textarea id="description" name="description" class="form-control form-textarea" maxlength="500" placeholder="ブランド名、傷の場所、ストラップの有無、拾得後の保管先など、照合の手がかりになる特徴を入力してください"></textarea>
+          <textarea id="description" name="description" class="form-control form-textarea" maxlength="500" placeholder="ブランド名、大まかな形状、拾得後の保管先など、一覧で公開してよい情報を入力してください"></textarea>
+        </div>
+
+        <!-- なりすまし防止用：非公開の秘密の特徴 -->
+        <div class="form-group" style="background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 12px; padding: 14px;">
+          <label class="form-label" for="secret_note" style="color: #0369a1;">
+            🔒 非公開の秘密の特徴（なりすまし防止メモ） <span class="badge-optional">任意</span>
+          </label>
+          <textarea
+            id="secret_note"
+            name="secret_note"
+            class="form-control form-textarea"
+            maxlength="300"
+            placeholder="例：中に入っているカード名義、裏面の小さな傷、スマホの待受画面など（他のユーザーには一切公開されず、返却申請時の本人確認照合にのみ使用します）"
+          ></textarea>
+          <p style="margin: 6px 0 0; font-size: 12px; color: #0369a1;">
+            ※ここに書いた内容は一覧画面や詳細画面で他人に表示されません。
+          </p>
         </div>
 
         <div id="form-message" class="form-message"></div>

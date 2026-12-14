@@ -43,14 +43,15 @@ class Item(Base):
     category = Column(String(30), nullable=False)
     color = Column(String(20), nullable=True)
     description = Column(Text, nullable=True)
+    secret_note = Column(Text, nullable=True)  # なりすまし防止用：登録者のみ閲覧可能な秘密の特徴
     event_datetime = Column(DateTime, nullable=False)
     location = Column(String(100), nullable=False)
-    police_station = Column(String(100), nullable=True)  # 届け出た交番・警察署
+    police_station = Column(String(100), nullable=True)
     latitude = Column(Numeric(9, 6), nullable=True)
     longitude = Column(Numeric(9, 6), nullable=True)
     image_path = Column(Text, nullable=True)
     status = Column(String(15), default="ACTIVE", nullable=False)
-    resolved_at = Column(DateTime, nullable=True)  # 受け取り完了（解決済み）になった日時
+    resolved_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
@@ -96,7 +97,9 @@ class ReturnRequest(Base):
     preferred_datetime = Column(String(100), nullable=True)
     preferred_location = Column(String(150), nullable=True)
     proof_message = Column(Text, nullable=False)
-    status = Column(String(20), default="PENDING", nullable=False)  # PENDING / APPROVED / COMPLETED / REJECTED
+    status = Column(String(20), default="PENDING", nullable=False)  # PENDING / APPROVED / COMPLETED / REJECTED / BLOCKED
+    blocked_by_user_id = Column(BigInteger, nullable=True)
+    block_reason = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
@@ -111,6 +114,7 @@ class ReturnMessage(Base):
     request_id = Column(BigInteger, ForeignKey("return_requests.request_id", ondelete="CASCADE"), nullable=False)
     sender_user_id = Column(BigInteger, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
     message_text = Column(Text, nullable=False)
+    is_read = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     return_request = relationship("ReturnRequest", back_populates="messages")

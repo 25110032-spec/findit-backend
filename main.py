@@ -1,6 +1,5 @@
 import os
 import random
-import uuid
 import json
 import base64
 import asyncio
@@ -25,22 +24,22 @@ import ai
 from database import engine, get_db, SessionLocal
 from email_utils import send_otp_email
 
-# 公開URL（クラウドデプロイ時は環境変数 BASE_URL に Render の URL を設定）
 BASE_URL = os.getenv("BASE_URL", "http://127.0.0.1:8000").rstrip("/")
-
-# 受け取り完了（RESOLVED）から自動削除するまでの時間（分）
 AUTO_DELETE_AFTER_MINUTES = 60 * 24
 
-# DBテーブルの自動作成
 models.Base.metadata.create_all(bind=engine)
 
-# 既存の MySQL テーブルに不足カラムが無ければ自動追加 ＆ 画像カラム拡張
+# 既存DBへのカラム自動追加（マイグレーション）
 with engine.begin() as conn:
     inspector = inspect(conn)
-    if "items" in inspector.get_table_names():
+    table_names = inspector.get_table_names()
+
+    if "items" in table_names:
         columns = [col["name"] for col in inspector.get_columns("items")]
         if "police_station" not in columns:
             conn.execute(text("ALTER TABLE items ADD COLUMN police_station VARCHAR(100) NULL AFTER location"))
+        if "secret_note" not in columns:
+            conn.execute(text("ALTER TABLE items ADD COLUMN secret_note TEXT NULL AFTER description"))
         if "resolved_at" not in columns:
             conn.execute(text("ALTER TABLE items ADD COLUMN resolved_at DATETIME NULL AFTER status"))
         if "latitude" not in columns:
@@ -52,9 +51,20 @@ with engine.begin() as conn:
         except Exception as e:
             print(f"[DB MIGRATION NOTICE] image_path modify: {e}")
 
+    if "return_requests" in table_names:
+        rr_cols = [col["name"] for col in inspector.get_columns("return_requests")]
+        if "blocked_by_user_id" not in rr_cols:
+            conn.execute(text("ALTER TABLE return_requests ADD COLUMN blocked_by_user_id BIGINT NULL AFTER status"))
+        if "block_reason" not in rr_cols:
+            conn.execute(text("ALTER TABLE return_requests ADD COLUMN block_reason TEXT NULL AFTER blocked_by_user_id"))
+
+    if "return_messages" in table_names:
+        rm_cols = [col["name"] for col in inspector.get_columns("return_messages")]
+        if "is_read" not in rm_cols:
+            conn.execute(text("ALTER TABLE return_messages ADD COLUMN is_read BOOLEAN NOT NULL DEFAULT FALSE AFTER message_text"))
+
 
 def format_image_url(image_path: Optional[str]) -> Optional[str]:
-    """DB内の画像データ（Data URL またはファイルパス）をフロントエンド表示用URLに変換"""
     if not image_path:
         return None
     if image_path.startswith("data:") or image_path.startswith("http"):
@@ -63,7 +73,6 @@ def format_image_url(image_path: Optional[str]) -> Optional[str]:
 
 
 def encode_image_to_data_url(image_bytes: bytes) -> str:
-    """画像を長辺800pxのJPEGに圧縮し、DB永続保存用のData URL文字列に変換"""
     np_arr = np.frombuffer(image_bytes, np.uint8)
     img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
     if img is not None:
@@ -79,8 +88,9 @@ def encode_image_to_data_url(image_bytes: bytes) -> str:
     return f"data:image/jpeg;base64,{b64}"
 
 
-def serialize_item(item: models.Item) -> dict:
-    """Itemモデルをフロントエンド共通の辞書形式に変換"""
+def serialize_item(item: models.Item, viewer_user_id: Optional[int] = None) -> dict:
+    """Itemモデルを辞書変換（secret_note は登録者本人だけに公開）"""
+    is_owner = viewer_user_id is not None and int(item.user_id) == int(viewer_user_id)
     return {
         "item_id": item.item_id,
         "public_id": item.public_id,
@@ -91,6 +101,8 @@ def serialize_item(item: models.Item) -> dict:
         "category": item.category,
         "color": item.color,
         "description": item.description,
+        "secret_note": item.secret_note if is_owner else None,
+        "has_secret_note": bool(item.secret_note and item.secret_note.strip()),
         "event_datetime": item.event_datetime.isoformat(),
         "location": item.location,
         "latitude": float(item.latitude) if getattr(item, "latitude", None) is not None else None,
@@ -103,7 +115,6 @@ def serialize_item(item: models.Item) -> dict:
 
 
 def run_matching_for_item(db: Session, target_item: models.Item, target_feat: Optional[models.ItemFeature] = None):
-    """対象アイテムと反対種別の ACTIVE アイテムすべてをAI照合してDBに保存"""
     if target_feat is None:
         target_feat = (
             db.query(models.ItemFeature)
@@ -172,7 +183,6 @@ def run_matching_for_item(db: Session, target_item: models.Item, target_feat: Op
 
 
 def permanently_delete_item(db: Session, item: models.Item):
-    """アイテム本体と関連データ（AIマッチング・特徴量・返却申請・チャット・画像ファイル）を完全削除"""
     db.query(models.Match).filter(
         (models.Match.lost_item_id == item.item_id)
         | (models.Match.found_item_id == item.item_id)
@@ -199,7 +209,6 @@ def permanently_delete_item(db: Session, item: models.Item):
 
 
 async def cleanup_expired_resolved_items():
-    """バックグラウンドで定期実行：受け取り完了から一定時間経過した投稿を自動削除"""
     while True:
         try:
             db = SessionLocal()
@@ -216,7 +225,6 @@ async def cleanup_expired_resolved_items():
                 )
                 if expired_items:
                     for item in expired_items:
-                        print(f"[AUTO-DELETE] 受け取り完了から{AUTO_DELETE_AFTER_MINUTES}分経過のため削除: {item.public_id}")
                         permanently_delete_item(db, item)
                     db.commit()
             finally:
@@ -236,7 +244,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="FIND IT API", lifespan=lifespan)
 
-# JWT認証の設定
 security = HTTPBearer(auto_error=False)
 
 
@@ -263,7 +270,6 @@ def get_current_user(
     return user
 
 
-# CORS設定
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -272,15 +278,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 互換用：ローカルアップロードディレクトリの静的ファイル公開
 UPLOAD_DIR = "uploads"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 
-# -----------------------------
-# 初回起動時サンプルデータ投入・最新化（テスト・デモ用）
-# -----------------------------
 def seed_initial_data():
     db = SessionLocal()
     try:
@@ -305,6 +307,7 @@ def seed_initial_data():
                 "category": "財布",
                 "color": "黒",
                 "description": "改札付近のベンチで拾得し、交番へ届け出済みです。受け取り時は本人確認が必要です。",
+                "secret_note": "内側にイニシャルの刻印と青い交通系ICカードが入っている",
                 "event_datetime": now - timedelta(hours=5),
                 "location": "岡山駅 中央改札付近",
                 "police_station": "岡山駅前交番",
@@ -315,6 +318,7 @@ def seed_initial_data():
                 "category": "イヤホン・電子機器",
                 "color": "白",
                 "description": "透明の保護カバーが付いたワイヤレスイヤホンです。",
+                "secret_note": "右耳側のみわずかな擦り傷あり",
                 "event_datetime": now - timedelta(days=1, hours=2),
                 "location": "イオンモール岡山 1F",
                 "police_station": None,
@@ -325,6 +329,7 @@ def seed_initial_data():
                 "category": "鍵",
                 "color": "青",
                 "description": "鍵が2本と青いアクリルキーホルダーが付いています。交番へ届け出済みです。",
+                "secret_note": "キーホルダーの裏に数字の刻印あり",
                 "event_datetime": now - timedelta(days=2),
                 "location": "岡山大学 津島キャンパス 図書館前",
                 "police_station": "岡山西警察署 津島交番",
@@ -338,6 +343,7 @@ def seed_initial_data():
                 existing.category = s["category"]
                 existing.color = s["color"]
                 existing.description = s["description"]
+                existing.secret_note = s["secret_note"]
                 existing.location = s["location"]
                 existing.police_station = s["police_station"]
             else:
@@ -350,6 +356,7 @@ def seed_initial_data():
                         category=s["category"],
                         color=s["color"],
                         description=s["description"],
+                        secret_note=s["secret_note"],
                         event_datetime=s["event_datetime"],
                         location=s["location"],
                         police_station=s["police_station"],
@@ -365,7 +372,7 @@ seed_initial_data()
 
 
 # -----------------------------
-# Pydantic リクエストスキーマ
+# Pydantic スキーマ
 # -----------------------------
 class UserRegister(BaseModel):
     name: str
@@ -392,8 +399,13 @@ class ReturnRequestCreate(BaseModel):
 
 
 class ReturnRequestStatusUpdate(BaseModel):
-    status: str  # APPROVED / COMPLETED / REJECTED
+    status: str
     user_id: int
+
+
+class ReturnRequestBlockPayload(BaseModel):
+    user_id: int
+    reason: Optional[str] = "不適切な言動・規約違反のためブロック"
 
 
 class ReturnMessageCreate(BaseModel):
@@ -402,7 +414,6 @@ class ReturnMessageCreate(BaseModel):
 
 
 def find_item_by_identifier(db: Session, identifier: str):
-    """public_id（文字列）または item_id（整数）のどちらでもアイテムを検索"""
     item = db.query(models.Item).filter(models.Item.public_id == identifier).first()
     if not item and identifier.isdigit():
         item = db.query(models.Item).filter(models.Item.item_id == int(identifier)).first()
@@ -577,6 +588,23 @@ def withdraw_user(
 
 
 # -----------------------------
+# AI画像自動入力補助エンドポイント
+# -----------------------------
+@app.post("/api/v1/items/analyze-image")
+async def analyze_uploaded_image(image: UploadFile = File(...)):
+    if not image or not image.filename:
+        raise HTTPException(status_code=400, detail="画像ファイルが選択されていません")
+
+    image_bytes = await image.read()
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="画像データが空です")
+
+    mime_type = image.content_type or "image/jpeg"
+    result = ai.analyze_item_image(image_bytes, mime_type=mime_type)
+    return result
+
+
+# -----------------------------
 # アイテム登録 ＆ AIマッチング実行
 # -----------------------------
 @app.post("/api/v1/items")
@@ -587,6 +615,7 @@ async def create_item(
     category: str = Form(...),
     color: Optional[str] = Form(None),
     description: Optional[str] = Form(None),
+    secret_note: Optional[str] = Form(None),
     event_datetime: str = Form(...),
     location: str = Form(...),
     latitude: Optional[str] = Form(None),
@@ -617,6 +646,7 @@ async def create_item(
             embedding_json = ai.extract_hsv_features(image_bytes)
 
     clean_police = police_station.strip() if police_station and police_station.strip() else None
+    clean_secret = secret_note.strip() if secret_note and secret_note.strip() else None
     lat_val = float(latitude) if latitude not in (None, "") else None
     lng_val = float(longitude) if longitude not in (None, "") else None
 
@@ -628,6 +658,7 @@ async def create_item(
         category=category,
         color=color,
         description=description,
+        secret_note=clean_secret,
         event_datetime=parsed_dt,
         location=location,
         latitude=lat_val,
@@ -647,7 +678,6 @@ async def create_item(
         db.commit()
         db.refresh(feat)
 
-    # 反対種別の ACTIVE アイテムとAIマッチング
     run_matching_for_item(db, new_item, feat)
 
     return {
@@ -660,7 +690,7 @@ async def create_item(
 
 
 # -----------------------------
-# ユーザー別登録アイテム一覧取得（マイページ・AIマッチング選択画面用）
+# ユーザー別登録アイテム一覧取得
 # -----------------------------
 @app.get("/api/v1/users/{user_id}/items")
 def get_user_items(user_id: int, db: Session = Depends(get_db)):
@@ -670,15 +700,14 @@ def get_user_items(user_id: int, db: Session = Depends(get_db)):
         .order_by(models.Item.event_datetime.desc())
         .all()
     )
-    return [serialize_item(item) for item in items]
+    return [serialize_item(item, viewer_user_id=user_id) for item in items]
 
 
 # -----------------------------
-# ユーザー別返却手続き・チャット一覧取得（マイページ用）
+# ユーザー別返却手続き・チャット一覧取得（未読メッセージ件数付き）
 # -----------------------------
 @app.get("/api/v1/users/{user_id}/return-requests")
 def get_user_return_requests(user_id: int, db: Session = Depends(get_db)):
-    """ユーザーの進行中・過去の返却手続き一覧（届いた申請 OWNER / 自分が申請した案件 REQUESTER）を取得"""
     reqs = (
         db.query(models.ReturnRequest)
         .filter(
@@ -695,6 +724,17 @@ def get_user_return_requests(user_id: int, db: Session = Depends(get_db)):
         if not item:
             continue
 
+        # 相手から届いた未読メッセージ数をカウント
+        unread_count = (
+            db.query(models.ReturnMessage)
+            .filter(
+                models.ReturnMessage.request_id == r.request_id,
+                models.ReturnMessage.sender_user_id != user_id,
+                models.ReturnMessage.is_read == False,
+            )
+            .count()
+        )
+
         role = "OWNER" if r.owner_user_id == user_id else "REQUESTER"
         results.append({
             "request_id": r.request_id,
@@ -707,6 +747,7 @@ def get_user_return_requests(user_id: int, db: Session = Depends(get_db)):
             "preferred_location": r.preferred_location,
             "proof_message": r.proof_message,
             "status": r.status,
+            "unread_count": unread_count,
             "created_at": r.created_at.isoformat(),
         })
 
@@ -761,7 +802,7 @@ def search_items(
         )
 
     items = query.order_by(models.Item.event_datetime.desc()).all()
-    results = [serialize_item(item) for item in items]
+    results = [serialize_item(item, viewer_user_id=user_id) for item in items]
 
     return {"total": len(results), "items": results}
 
@@ -800,7 +841,6 @@ def get_item_matches(item_identifier: str, db: Session = Depends(get_db)):
             .all()
         )
 
-    # マッチ履歴が0件の場合、既存データ同士で自動照合を1回実行
     if not matches:
         run_matching_for_item(db, target)
         if target.item_type == "LOST":
@@ -879,13 +919,33 @@ def get_item_matches(item_identifier: str, db: Session = Depends(get_db)):
 # アイテム詳細取得・ステータス更新・削除
 # -----------------------------
 @app.get("/api/v1/items/{item_identifier}")
-def get_item_detail(item_identifier: str, db: Session = Depends(get_db)):
+def get_item_detail(
+    item_identifier: str,
+    viewer_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
     item = find_item_by_identifier(db, item_identifier)
     if not item:
         raise HTTPException(status_code=404, detail="アイテムが見つかりません")
 
-    data = serialize_item(item)
+    data = serialize_item(item, viewer_user_id=viewer_id)
     data["auto_delete_minutes"] = AUTO_DELETE_AFTER_MINUTES
+
+    # 閲覧者が承認済みまたは完了済みの申請者であるかを判定（画像ぼかし解除用）
+    is_approved_requester = False
+    if viewer_id is not None:
+        approved_req = (
+            db.query(models.ReturnRequest)
+            .filter(
+                models.ReturnRequest.item_id == item.item_id,
+                models.ReturnRequest.requester_user_id == viewer_id,
+                models.ReturnRequest.status.in_(["APPROVED", "COMPLETED"]),
+            )
+            .first()
+        )
+        is_approved_requester = approved_req is not None
+
+    data["is_approved_requester"] = is_approved_requester
     return data
 
 
@@ -945,7 +1005,7 @@ def delete_item(
 
 
 # -----------------------------
-# 返却手続き申請 ＆ チャット連携API（本番DB永続化）
+# 返却手続き申請 ＆ チャット連携API（なりすまし防止・モデレーション・ブロック機能付き）
 # -----------------------------
 @app.post("/api/v1/items/{item_identifier}/return-requests")
 def create_return_request(
@@ -960,6 +1020,11 @@ def create_return_request(
     if item.user_id == payload.requester_user_id:
         raise HTTPException(status_code=400, detail="自分の投稿には返却申請できません")
 
+    # 申請メッセージ自体の安全性チェック
+    is_safe, block_reason = ai.check_message_safety(payload.message)
+    if not is_safe:
+        raise HTTPException(status_code=400, detail=f"送信がブロックされました：{block_reason}")
+
     existing = (
         db.query(models.ReturnRequest)
         .filter(
@@ -969,6 +1034,12 @@ def create_return_request(
         .first()
     )
     if existing:
+        # なりすまし総当たり防止：一度見送り(REJECTED)またはブロック(BLOCKED)された場合は再申請不可
+        if existing.status in ("REJECTED", "BLOCKED"):
+            raise HTTPException(
+                status_code=403,
+                detail="このアイテムへの返却申請はすでに見送りまたはブロックされているため再申請できません。",
+            )
         return {
             "request_id": existing.request_id,
             "public_id": item.public_id,
@@ -1025,6 +1096,19 @@ def get_item_return_requests(
     for r in reqs:
         req_user = db.query(models.User).filter(models.User.user_id == r.requester_user_id).first()
         owner_user = db.query(models.User).filter(models.User.user_id == r.owner_user_id).first()
+
+        # なりすまし防止指標：申請者がこの拾得物登録より前に同カテゴリの紛失届を出していたか
+        prior_lost = (
+            db.query(models.Item)
+            .filter(
+                models.Item.user_id == r.requester_user_id,
+                models.Item.item_type == "LOST",
+                models.Item.category == item.category,
+                models.Item.created_at <= item.created_at,
+            )
+            .first()
+        )
+
         results.append({
             "request_id": r.request_id,
             "item_id": r.item_id,
@@ -1038,6 +1122,9 @@ def get_item_return_requests(
             "preferred_location": r.preferred_location,
             "proof_message": r.proof_message,
             "status": r.status,
+            "blocked_by_user_id": r.blocked_by_user_id,
+            "block_reason": r.block_reason,
+            "has_prior_lost_report": prior_lost is not None,
             "created_at": r.created_at.isoformat(),
         })
     return results
@@ -1056,6 +1143,9 @@ def update_return_request_status(
     if req.owner_user_id != payload.user_id and req.requester_user_id != payload.user_id:
         raise HTTPException(status_code=403, detail="操作権限がありません")
 
+    if req.status == "BLOCKED":
+        raise HTTPException(status_code=400, detail="ブロック済みの申請は変更できません")
+
     req.status = payload.status
     if payload.status == "COMPLETED":
         item = db.query(models.Item).filter(models.Item.item_id == req.item_id).first()
@@ -1073,11 +1163,56 @@ def update_return_request_status(
     }
 
 
-@app.get("/api/v1/return-requests/{request_id}/messages")
-def get_return_messages(request_id: int, db: Session = Depends(get_db)):
+@app.post("/api/v1/return-requests/{request_id}/block")
+def block_return_request_partner(
+    request_id: int,
+    payload: ReturnRequestBlockPayload,
+    db: Session = Depends(get_db),
+):
+    """相手ユーザーをブロック・通報し、以降のチャット送信を停止する"""
     req = db.query(models.ReturnRequest).filter(models.ReturnRequest.request_id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="返却申請が見つかりません")
+
+    if req.owner_user_id != payload.user_id and req.requester_user_id != payload.user_id:
+        raise HTTPException(status_code=403, detail="操作権限がありません")
+
+    req.status = "BLOCKED"
+    req.blocked_by_user_id = payload.user_id
+    req.block_reason = (payload.reason or "不適切な言動・規約違反のためブロック").strip()
+    db.commit()
+    db.refresh(req)
+
+    return {
+        "request_id": req.request_id,
+        "status": req.status,
+        "message": "相手をブロックし、通報を受け付けました。",
+    }
+
+
+@app.get("/api/v1/return-requests/{request_id}/messages")
+def get_return_messages(
+    request_id: int,
+    viewer_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    req = db.query(models.ReturnRequest).filter(models.ReturnRequest.request_id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="返却申請が見つかりません")
+
+    # 閲覧者（viewer_id）が指定されている場合、相手からの未読メッセージを既読に更新
+    if viewer_id is not None:
+        updated = (
+            db.query(models.ReturnMessage)
+            .filter(
+                models.ReturnMessage.request_id == request_id,
+                models.ReturnMessage.sender_user_id != viewer_id,
+                models.ReturnMessage.is_read == False,
+            )
+            .update({"is_read": True}, synchronize_session=False)
+        )
+        if updated:
+            db.commit()
 
     msgs = (
         db.query(models.ReturnMessage)
@@ -1094,6 +1229,7 @@ def get_return_messages(request_id: int, db: Session = Depends(get_db)):
             "sender_user_id": m.sender_user_id,
             "sender_name": sender.name if sender else "ユーザー",
             "message_text": m.message_text,
+            "is_read": m.is_read,
             "created_at": m.created_at.isoformat(),
         })
     return results
@@ -1112,10 +1248,22 @@ def create_return_message(
     if req.owner_user_id != payload.sender_user_id and req.requester_user_id != payload.sender_user_id:
         raise HTTPException(status_code=403, detail="メッセージの送信権限がありません")
 
+    if req.status in ("BLOCKED", "REJECTED", "COMPLETED"):
+        raise HTTPException(status_code=400, detail="このやりとりは終了またはブロックされているため送信できません")
+
+    # 不適切メッセージの自動ブロック（NGワード・個人情報・Gemini文脈判定）
+    is_safe, block_reason = ai.check_message_safety(payload.message_text)
+    if not is_safe:
+        raise HTTPException(
+            status_code=400,
+            detail=f"不適切な内容が検知されたため送信をブロックしました：{block_reason}",
+        )
+
     new_msg = models.ReturnMessage(
         request_id=request_id,
         sender_user_id=payload.sender_user_id,
-        message_text=payload.message_text,
+        message_text=payload.message_text.strip(),
+        is_read=False,
     )
     db.add(new_msg)
     db.commit()
@@ -1128,5 +1276,6 @@ def create_return_message(
         "sender_user_id": new_msg.sender_user_id,
         "sender_name": sender.name if sender else "ユーザー",
         "message_text": new_msg.message_text,
+        "is_read": new_msg.is_read,
         "created_at": new_msg.created_at.isoformat(),
     }

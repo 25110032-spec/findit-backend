@@ -1,5 +1,4 @@
-const API_HOST = window.location.hostname || "127.0.0.1";
-const API_BASE_URL = `https://findit-api-kuar.onrender.com`;
+const API_BASE_URL = "https://findit-api-kuar.onrender.com";
 
 const VALUABLE_CATEGORIES = ["財布", "スマートフォン", "鍵", "カード・身分証"];
 
@@ -8,7 +7,7 @@ const targetId =
   urlParams.get("publicId") ||
   urlParams.get("item_id") ||
   urlParams.get("id") ||
-  "FOUND-20261110-0003";
+  "";
 
 const STATUS_LABELS = {
   ACTIVE: "有効 (未解決)",
@@ -16,21 +15,18 @@ const STATUS_LABELS = {
   CLOSED: "公開終了"
 };
 
-function getAuthData() {
+function getCurrentUserId() {
+  if (typeof getLoggedInUserId === "function") {
+    return getLoggedInUserId();
+  }
   try {
-    return JSON.parse(localStorage.getItem("findit_auth_user") || "null");
-  } catch (_) {
+    const auth = JSON.parse(localStorage.getItem("findit_auth_user") || "null");
+    if (!auth) return null;
+    const u = auth.user ? auth.user : auth;
+    return Number(u.userId ?? u.user_id ?? u.id) || null;
+  } catch {
     return null;
   }
-}
-
-function getCurrentUserId() {
-  const auth = getAuthData();
-  if (!auth) return null;
-  if (auth.user) {
-    return Number(auth.user.userId || auth.user.user_id || auth.user.id) || null;
-  }
-  return Number(auth.userId || auth.user_id || auth.id) || null;
 }
 
 function getAuthHeaders(includeJson = false) {
@@ -38,11 +34,24 @@ function getAuthHeaders(includeJson = false) {
   if (includeJson) {
     headers["Content-Type"] = "application/json";
   }
-  const auth = getAuthData();
-  if (auth && auth.accessToken) {
-    headers["Authorization"] = `Bearer ${auth.accessToken}`;
+  const token = typeof getAccessToken === "function" ? getAccessToken() : null;
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
   }
   return headers;
+}
+
+function calcElapsedDaysLabel(rawDate, itemType) {
+  if (!rawDate) return "";
+  const eventTime = new Date(rawDate).getTime();
+  if (Number.isNaN(eventTime)) return "";
+  const diffMs = Date.now() - eventTime;
+  const days = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
+  const prefix = itemType === "LOST" ? "紛失から" : "拾得から";
+  if (days === 0) {
+    return `${prefix}当日（1日未満）`;
+  }
+  return `${prefix}${days}日経過`;
 }
 
 async function fetchItemDetail() {
@@ -50,33 +59,38 @@ async function fetchItemDetail() {
   const ownerSection = document.getElementById("owner-controls-section");
   const returnSection = document.getElementById("return-procedure-section");
 
+  if (!targetId) {
+    detailContainer.innerHTML = `<p class="msg-error">表示対象のアイテムIDが指定されていません。</p>`;
+    return;
+  }
+
+  const loginUserId = getCurrentUserId();
+
   try {
-    const response = await fetch(`${API_BASE_URL}/api/v1/items/${encodeURIComponent(targetId)}`, {
-      headers: getAuthHeaders(false)
-    });
+    const viewerQuery = loginUserId ? `?viewer_id=${encodeURIComponent(loginUserId)}` : "";
+    const response = await fetch(
+      `${API_BASE_URL}/api/v1/items/${encodeURIComponent(targetId)}${viewerQuery}`,
+      { headers: getAuthHeaders(false) }
+    );
 
     if (!response.ok) {
       throw new Error(`詳細取得エラー (${response.status})`);
     }
 
     const item = await response.json();
-    renderItemDetail(item);
+    const itemOwnerId = Number(item.userId || item.user_id);
+    const isMyPost = Boolean(loginUserId && itemOwnerId && loginUserId === itemOwnerId);
+
+    renderItemDetail(item, isMyPost);
 
     if (item.status) {
       document.getElementById("status-select").value = item.status;
     }
 
-    // 自分の登録アイテムか他人の登録アイテムかを判定してUIを出し分け
-    const loginUserId = getCurrentUserId();
-    const itemOwnerId = Number(item.userId || item.user_id);
-    const isMyPost = Boolean(loginUserId && itemOwnerId && loginUserId === itemOwnerId);
-
     if (isMyPost) {
-      // ① 自分の投稿 → ステータス更新・削除を表示
       if (ownerSection) ownerSection.style.display = "block";
       if (returnSection) returnSection.style.display = "none";
     } else {
-      // ② 他人の投稿 → 削除は非表示にし、返却手続き画面（return-request.html）へのボタンを表示
       if (ownerSection) ownerSection.style.display = "none";
       if (returnSection) {
         returnSection.style.display = "block";
@@ -115,7 +129,7 @@ async function fetchItemDetail() {
   }
 }
 
-function renderItemDetail(item) {
+function renderItemDetail(item, isMyPost) {
   const detailContainer = document.getElementById("detail-content");
 
   const rawImg = item.imageUrl || item.image_url;
@@ -123,8 +137,25 @@ function renderItemDetail(item) {
     ? `${API_BASE_URL}${rawImg}`
     : rawImg;
 
+  // なりすまし防止：拾得物で、投稿者本人でも承認済み申請者でもない場合は画像をぼかす
+  const shouldBlurImage = Boolean(
+    imageUrl &&
+    item.item_type === "FOUND" &&
+    !isMyPost &&
+    !item.is_approved_requester
+  );
+
   const imageHtml = imageUrl
-    ? `<img src="${escapeHtml(imageUrl)}" alt="登録画像" class="detail-image">`
+    ? shouldBlurImage
+      ? `
+        <div style="position:relative;overflow:hidden;border-radius:12px;margin-bottom:14px;">
+          <img src="${escapeHtml(imageUrl)}" alt="登録画像（なりすまし防止のためぼかし表示）" class="detail-image" style="filter:blur(12px);transform:scale(1.06);margin-bottom:0;">
+          <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,0.35);color:#fff;font-size:13px;font-weight:700;padding:12px;text-align:center;">
+            🔒 なりすまし防止のため画像をぼかしています（本人確認承認後に鮮明表示されます）
+          </div>
+        </div>
+      `
+      : `<img src="${escapeHtml(imageUrl)}" alt="登録画像" class="detail-image">`
     : "";
 
   const statusText = STATUS_LABELS[item.status] || item.status || "不明";
@@ -132,6 +163,7 @@ function renderItemDetail(item) {
   const formattedDate = rawDate
     ? new Date(rawDate).toLocaleString("ja-JP")
     : "未設定";
+  const elapsedLabel = calcElapsedDaysLabel(rawDate, item.item_type);
 
   const isValuable = VALUABLE_CATEGORIES.includes(item.category);
   const policeStation = (item.police_station || "").trim();
@@ -159,6 +191,27 @@ function renderItemDetail(item) {
     `
     : "";
 
+  // 投稿者本人のみ閲覧可能な秘密の特徴行
+  const secretRowHtml = isMyPost
+    ? `
+      <tr>
+        <th>🔒 非公開の秘密の特徴<br><span style="font-size:11px;color:#0369a1;font-weight:500;">（あなただけ表示）</span></th>
+        <td style="background:#f0f9ff;color:#0c4a6e;font-weight:600;">${escapeHtml(item.secret_note || "未設定")}</td>
+      </tr>
+    `
+    : item.has_secret_note
+      ? `
+        <tr>
+          <th>🔒 本人確認用の秘密の特徴</th>
+          <td style="color:#0369a1;font-size:13px;">設定済み（返却申請時に一致確認を行います）</td>
+        </tr>
+      `
+      : "";
+
+  const elapsedBadgeHtml = elapsedLabel
+    ? `<span style="display:inline-block;margin-left:8px;padding:2px 10px;border-radius:999px;background:#fef3c7;color:#b45309;font-size:12px;font-weight:800;">⏱ ${escapeHtml(elapsedLabel)}</span>`
+    : "";
+
   detailContainer.innerHTML = `
     ${imageHtml}
     ${policeNoticeHtml}
@@ -176,8 +229,8 @@ function renderItemDetail(item) {
         <td>${escapeHtml(item.category || "-")}</td>
       </tr>
       <tr>
-        <th>日時</th>
-        <td>${escapeHtml(formattedDate)}</td>
+        <th>日時・経過</th>
+        <td>${escapeHtml(formattedDate)} ${elapsedBadgeHtml}</td>
       </tr>
       <tr>
         <th>場所</th>
@@ -185,9 +238,10 @@ function renderItemDetail(item) {
       </tr>
       ${policeRowHtml}
       <tr>
-        <th>説明</th>
+        <th>公開説明</th>
         <td>${escapeHtml(item.description || "説明なし")}</td>
       </tr>
+      ${secretRowHtml}
       <tr>
         <th>現在のステータス</th>
         <td><span id="current-status-badge" class="status-badge">${escapeHtml(statusText)}</span></td>
@@ -201,6 +255,7 @@ async function updateStatus() {
   const btnEl = document.getElementById("update-status-btn");
   const msgDiv = document.getElementById("update-msg");
   const newStatus = selectEl.value;
+  const userId = getCurrentUserId();
 
   msgDiv.textContent = "更新中...";
   msgDiv.className = "msg-loading";
@@ -210,7 +265,7 @@ async function updateStatus() {
     const response = await fetch(`${API_BASE_URL}/api/v1/items/${encodeURIComponent(targetId)}/status`, {
       method: "PATCH",
       headers: getAuthHeaders(true),
-      body: JSON.stringify({ status: newStatus })
+      body: JSON.stringify({ status: newStatus, user_id: userId })
     });
 
     if (!response.ok) {
