@@ -1,19 +1,7 @@
-const API_HOST = window.location.hostname || "127.0.0.1";
-const API_BASE_URL = `https://findit-api-kuar.onrender.com`;
+const API_BASE_URL = "https://findit-api-kuar.onrender.com";
 
 // トラブルになりやすい貴重品カテゴリ
 const VALUABLE_CATEGORIES = ["財布", "スマートフォン", "鍵", "カード・身分証"];
-
-function getAuthData() {
-  const raw = localStorage.getItem("findit_auth_user");
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch (e) {
-    console.error("認証情報のパースに失敗しました:", e);
-    return null;
-  }
-}
 
 async function resolveUserId(auth) {
   if (!auth) return null;
@@ -70,12 +58,72 @@ document.addEventListener("DOMContentLoaded", () => {
   const messageDiv = document.getElementById("form-message");
   const categorySelect = document.getElementById("category");
   const typeRadios = document.querySelectorAll('input[name="item_type"]');
+  const aiAutoFillBtn = document.getElementById("aiAutoFillBtn");
+  const aiAutoFillStatus = document.getElementById("aiAutoFillStatus");
 
   typeRadios.forEach((radio) => {
     radio.addEventListener("change", updatePoliceNoticeVisibility);
   });
   categorySelect.addEventListener("change", updatePoliceNoticeVisibility);
   updatePoliceNoticeVisibility();
+
+  // AI画像自動入力ボタンの処理
+  if (aiAutoFillBtn) {
+    aiAutoFillBtn.addEventListener("click", async () => {
+      const imageInput = document.getElementById("image");
+      if (!imageInput || imageInput.files.length === 0) {
+        alert("先に画像ファイルを選択してください。");
+        return;
+      }
+
+      const file = imageInput.files[0];
+      if (file.size > 5 * 1024 * 1024) {
+        alert("画像サイズは5MB以下にしてください。");
+        return;
+      }
+
+      aiAutoFillBtn.disabled = true;
+      aiAutoFillStatus.style.color = "#0284c7";
+      aiAutoFillStatus.textContent = "AIが画像を解析しています...";
+
+      try {
+        const fd = new FormData();
+        fd.append("image", file);
+
+        const res = await fetch(`${API_BASE_URL}/api/v1/items/analyze-image`, {
+          method: "POST",
+          body: fd
+        });
+
+        if (!res.ok) {
+          throw new Error("AI解析に失敗しました");
+        }
+
+        const data = await res.json();
+        if (data.name) document.getElementById("name").value = data.name;
+        if (data.category) {
+          document.getElementById("category").value = data.category;
+          updatePoliceNoticeVisibility();
+        }
+        if (data.color) document.getElementById("color").value = data.color;
+        if (data.description) {
+          const descEl = document.getElementById("description");
+          if (!descEl.value.trim()) {
+            descEl.value = data.description;
+          }
+        }
+
+        aiAutoFillStatus.style.color = "#0d9488";
+        aiAutoFillStatus.textContent = "✓ AIによる自動入力が完了しました！必要に応じて修正してください。";
+      } catch (err) {
+        console.error(err);
+        aiAutoFillStatus.style.color = "#dc2626";
+        aiAutoFillStatus.textContent = "画像の自動解析に失敗しました。手動で入力してください。";
+      } finally {
+        aiAutoFillBtn.disabled = false;
+      }
+    });
+  }
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -91,7 +139,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
-    const auth = getAuthData();
+    const auth = typeof getAuthData === "function" ? getAuthData() : null;
     const userId = await resolveUserId(auth);
 
     if (!auth || !userId) {
@@ -153,10 +201,7 @@ document.addEventListener("DOMContentLoaded", () => {
       submitBtn.textContent = "この内容で登録する";
     }
   });
-});
-// register.js
 
-document.addEventListener('DOMContentLoaded', () => {
   initMap();
 });
 
@@ -164,36 +209,30 @@ function initMap() {
   const mapEl = document.getElementById('map');
   if (!mapEl) return;
 
-  // ① 地図の初期設定（岡山駅周辺を中心に、ズーム倍率15で表示）
   const defaultLat = 34.6665;
   const defaultLng = 133.9185;
   const map = L.map('map').setView([defaultLat, defaultLng], 15);
 
-  // OpenStreetMapの地図画像を読み込む
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   }).addTo(map);
 
-  let marker = null; // ピンを保持する変数
-  let circle = null; // 半径200mの円を保持する変数
+  let marker = null;
+  let circle = null;
 
-  // ② ピンと半径200mの円を立てる・移動する処理
   async function setPin(lat, lng) {
     if (marker) {
-      // すでにピンがある場合は位置を移動する
       marker.setLatLng([lat, lng]);
       circle.setLatLng([lat, lng]);
     } else {
-      // 初めての場合はピンと円を新しく作る
       marker = L.marker([lat, lng], { draggable: true }).addTo(map);
       circle = L.circle([lat, lng], {
-        radius: 200,         // 半径200m
-        color: '#0284c7',    // 枠線の色
-        fillColor: '#0ea5e9',// 塗りつぶしの色
-        fillOpacity: 0.15    // 透明度
+        radius: 200,
+        color: '#0284c7',
+        fillColor: '#0ea5e9',
+        fillOpacity: 0.15
       }).addTo(map);
 
-      // ピンをドラッグして動かしたときも、円と住所を更新する
       marker.on('dragend', (e) => {
         const pos = e.target.getLatLng();
         circle.setLatLng(pos);
@@ -201,13 +240,10 @@ function initMap() {
       });
     }
 
-    // 緯度・経度と住所欄を更新
     await updateLocationFields(lat, lng);
   }
 
-  // ③ 緯度・経度を隠しフィールドに入れ、住所を自動取得する処理
   async function updateLocationFields(lat, lng) {
-    // サーバー送信用（hidden）に小数点6桁でセット
     document.getElementById('latitude').value = lat.toFixed(6);
     document.getElementById('longitude').value = lng.toFixed(6);
 
@@ -215,7 +251,6 @@ function initMap() {
     locationInput.placeholder = '住所を取得中...';
 
     try {
-      // 緯度・経度から住所を調べる（OpenStreetMapの無料API）
       const res = await fetch(
         `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=ja`
       );
@@ -224,7 +259,6 @@ function initMap() {
       const data = await res.json();
       if (data && data.address) {
         const addr = data.address;
-        // 日本の住所として見やすい順に並べる
         const parts = [
           addr.province || addr.state || '',
           addr.city || addr.town || addr.village || '',
@@ -233,23 +267,19 @@ function initMap() {
           addr.amenity || addr.building || ''
         ].filter(Boolean);
 
-        // 最大100文字に収めて入力欄にセット
         const formattedAddress = (parts.join(' ') || data.display_name).slice(0, 100);
         locationInput.value = formattedAddress;
       }
     } catch (err) {
       console.error('住所取得エラー:', err);
-      // 取得できなかった場合は緯度・経度を仮で入れる
       locationInput.value = `緯度:${lat.toFixed(4)}, 経度:${lng.toFixed(4)}`;
     }
   }
 
-  // ④ 地図をクリックしたときにピンを立てる
   map.on('click', (e) => {
     setPin(e.latlng.lat, e.latlng.lng);
   });
 
-  // ⑤ 「現在地周辺を表示」ボタンを押したときの処理
   const currentBtn = document.getElementById('current-location-btn');
   if (currentBtn) {
     currentBtn.addEventListener('click', () => {

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>マイページ | FIND IT</title>
   <link rel="stylesheet" href="css/style.css" />
+  <script src="js/api.js"></script>
 </head>
 <body>
 
@@ -75,29 +76,20 @@
     </section>
   </main>
 
-  <script src="js/auth.js"></script>
-  <script src="js/api.js"></script>
   <script src="js/mypage.js"></script>
   <script>
     document.addEventListener("DOMContentLoaded", async () => {
       const listEl = document.getElementById("myReturnRequestsList");
       if (!listEl) return;
 
-      let userId = null;
-      try {
-        const auth = JSON.parse(localStorage.getItem("findit_auth_user") || "null");
-        const u = auth && auth.user ? auth.user : auth;
-        userId = u ? Number(u.userId ?? u.user_id ?? u.id) : null;
-      } catch (_) {}
-
+      const userId = typeof getLoggedInUserId === "function" ? getLoggedInUserId() : null;
       if (!userId) {
         listEl.innerHTML = '<p style="font-size:13px;color:#64748b;margin:0;">ログイン情報が取得できません。</p>';
         return;
       }
 
-      const host = window.location.hostname || "127.0.0.1";
       try {
-        const res = await fetch(`https://findit-api-kuar.onrender.com/api/v1/users/${userId}/return-requests`);
+        const res = await fetch(`${API_BASE}/users/${userId}/return-requests`);
         if (!res.ok) throw new Error();
         const items = await res.json();
 
@@ -110,7 +102,8 @@
           PENDING: "確認待ち",
           APPROVED: "調整中",
           COMPLETED: "返却完了",
-          REJECTED: "終了"
+          REJECTED: "見送り",
+          BLOCKED: "ブロック済み"
         };
 
         listEl.innerHTML = items
@@ -119,11 +112,19 @@
               r.role === "OWNER"
                 ? '<span style="background:#ccfbf1;color:#0d9488;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;">届いた申請</span>'
                 : '<span style="background:#e0f2fe;color:#0284c7;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;">申請中</span>';
+
+            const unreadCount = Number(r.unread_count || 0);
+            const unreadBadge =
+              unreadCount > 0
+                ? `<span style="background:#ef4444;color:#ffffff;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;">新着 ${unreadCount}件</span>`
+                : "";
+
             const st = statusMap[r.status] || r.status;
             return `
               <a href="return-request.html?publicId=${encodeURIComponent(r.public_id)}&requestId=${encodeURIComponent(r.request_id)}" class="menu-link">
                 <span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   ${roleBadge}
+                  ${unreadBadge}
                   <strong>${r.item_name}</strong>
                   <span style="font-size:12px;color:#64748b;">(${st} / ${r.contact_method})</span>
                 </span>

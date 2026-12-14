@@ -6,7 +6,7 @@ import mimetypes
 import unicodedata
 import math
 from difflib import SequenceMatcher
-from typing import List
+from typing import List, Optional
 
 import numpy as np
 import cv2
@@ -15,14 +15,24 @@ from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 
-# .env から環境変数を読み込む
 load_dotenv()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
-# 無料枠が広い高速マルチモーダルモデルを使用
 GEMINI_MODEL = "gemini-2.5-flash"
+
+ALLOWED_CATEGORIES = [
+    "財布",
+    "スマートフォン",
+    "鍵",
+    "バッグ・かばん",
+    "カード・身分証",
+    "イヤホン・電子機器",
+    "傘",
+    "衣類・アクセサリー",
+    "その他",
+]
 
 
 class MatchEvaluation(BaseModel):
@@ -35,6 +45,134 @@ class MatchEvaluation(BaseModel):
     reasons: List[str] = Field(
         description="一致または類似していると判断した具体的な理由の日本語リスト（最大4項目）"
     )
+
+
+class ImageAutoFillResult(BaseModel):
+    name: str = Field(description="物の簡潔な名称（例：黒の革製二つ折り財布、白色ワイヤレスイヤホン）")
+    category: str = Field(description="指定カテゴリ一覧から最も適切なもの1つ")
+    color: str = Field(description="主な色（例：黒、白、ネイビー、ブラウン、シルバー）")
+    description: str = Field(description="外見・素材・形状・目立つ特徴の簡潔な説明（100文字以内）")
+
+
+class MessageModerationResult(BaseModel):
+    is_inappropriate: bool = Field(
+        description="脅迫・暴言・ハラスメント・詐欺・不当な金銭/謝礼要求・危険な場所への呼び出し・スパムに該当すればTrue"
+    )
+    reason: str = Field(
+        description="不適切と判定した場合の簡潔な理由（問題なければ空文字）"
+    )
+
+
+def analyze_item_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> dict:
+    """アップロード画像から名称・カテゴリ・色・特徴をAI自動抽出"""
+    if not client:
+        return {
+            "name": "",
+            "category": "その他",
+            "color": "",
+            "description": "※AI自動解析キーが未設定のため手動で入力してください。",
+        }
+
+    try:
+        img_part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type or "image/jpeg")
+        prompt = f"""
+あなたは遺失物管理システム「FIND IT」の登録アシスタントです。
+添付された落とし物・拾得物の画像を解析し、フォーム入力用の情報をJSONで返してください。
+
+【ルール】
+- category は必ず次の選択肢のいずれか1つに完全一致させること：{", ".join(ALLOWED_CATEGORIES)}
+- name は色や素材を含めた分かりやすい短い名称（25文字以内）にすること。
+- color は代表的な日本語の色名（10文字以内）にすること。
+- description は外見の特徴（素材、形状、ロゴの有無など）を簡潔にまとめること（個人情報は含めない）。
+"""
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=[img_part, prompt],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=ImageAutoFillResult,
+                temperature=0.2,
+            ),
+        )
+        parsed = ImageAutoFillResult.model_validate_json(response.text)
+        cat = parsed.category if parsed.category in ALLOWED_CATEGORIES else "その他"
+        return {
+            "name": parsed.name[:50],
+            "category": cat,
+            "color": parsed.color[:20],
+            "description": parsed.description[:300],
+        }
+    except Exception as e:
+        print(f"[IMAGE AUTOFILL ERROR] {e}")
+        return {
+            "name": "",
+            "category": "その他",
+            "color": "",
+            "description": "",
+        }
+
+
+# 高速ブロック用NGパターン（暴言・脅迫・個人情報・外部SNS誘導・不当金銭要求）
+NG_PATTERNS = [
+    (r"(殺す|死ね|ぶっ飛ばす|殴る|脅迫|さらす|晒す|ストーカー)", "脅迫・攻撃的な表現が含まれています。"),
+    (r"(振り込め|振込先|口座番号|PayPay|ペイペイ|Amazonギフト|アマギフ|電子マネー|謝礼を払え|金を出せ)", "金銭・電子マネーの要求や取引誘導は禁止されています。"),
+    (r"(LINE\s*ID|ラインID|カカオ|Instagram|インスタ|Twitter|XのID|DMして|直電|電話番号)", "トラブル防止のため外部SNS・連絡先への誘導は禁止されています。"),
+    (r"0[789]0[-\s]?\d{4}[-\s]?\d{4}", "プライバシー保護のため電話番号の記載は禁止されています。"),
+]
+
+
+def check_message_safety(message_text: str) -> tuple[bool, str]:
+    """
+    チャットメッセージの安全性を検証する。
+    戻り値: (is_allowed: bool, block_reason: str)
+    """
+    text = (message_text or "").strip()
+    if not text:
+        return False, "メッセージが空です。"
+
+    normalized = unicodedata.normalize("NFKC", text)
+
+    # 1. 高速正規表現チェック
+    for pattern, reason in NG_PATTERNS:
+        if re.search(pattern, normalized, flags=re.IGNORECASE):
+            return False, reason
+
+    # 2. Gemini による文脈判定（利用可能な場合）
+    if client:
+        try:
+            prompt = f"""
+あなたは遺失物マッチングアプリの安全監視AIです。
+以下のチャットメッセージが「落とし物の返却・受け渡し調整の連絡」として不適切かどうかを判定してください。
+
+【不適切（is_inappropriate=True）とする基準】
+- 暴言、侮辱、脅迫、威圧的な言動
+- ナンパ、出会い目的、ストーカー行為、プライベートな場所（自宅・密室など）への呼び出し
+- 不当な金銭・謝礼・ギフト券の要求、詐欺的誘導
+- 落とし物と無関係なスパム・宣伝
+
+【許容（is_inappropriate=False）とする基準】
+- 交番・警察署・駅窓口・大学事務局などの公共施設での受け渡し日程・場所の調整
+- 遺失物受理番号や本人確認に関する丁寧なやりとり
+
+対象メッセージ：
+「{text}」
+"""
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=[prompt],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=MessageModerationResult,
+                    temperature=0.0,
+                ),
+            )
+            res = MessageModerationResult.model_validate_json(response.text)
+            if res.is_inappropriate:
+                return False, res.reason or "不適切な内容が含まれているため送信できません。"
+        except Exception as e:
+            print(f"[MODERATION FALLBACK] {e}")
+
+    return True, ""
 
 
 def extract_hsv_features(image_bytes: bytes) -> str:
@@ -50,12 +188,10 @@ def extract_hsv_features(image_bytes: bytes) -> str:
     return json.dumps(hist.tolist())
 
 
-def _load_image_part(image_path: str | None):
-    """DB保存されたData URLまたは保存済み画像ファイルを Gemini API 入力用の Part に変換"""
+def _load_image_part(image_path: Optional[str]):
     if not image_path:
         return None
 
-    # Base64 Data URL 形式の場合
     if image_path.startswith("data:"):
         try:
             header, b64_data = image_path.split(",", 1)
@@ -66,7 +202,6 @@ def _load_image_part(image_path: str | None):
             print(f"[IMAGE DECODE ERROR] {e}")
             return None
 
-    # ローカルファイルパスの場合（既存データ互換用）
     if os.path.exists(image_path):
         mime_type, _ = mimetypes.guess_type(image_path)
         if not mime_type:
@@ -79,7 +214,6 @@ def _load_image_part(image_path: str | None):
 
 
 def _calculate_match_with_gemini(lost, found):
-    """gemini-2.5-flash によるマルチモーダル同一物判定"""
     lost_img_part = _load_image_part(getattr(lost, "image_path", None))
     found_img_part = _load_image_part(getattr(found, "image_path", None))
 
@@ -145,18 +279,15 @@ def _normalize_text(text: str) -> str:
 
 
 def calc_distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """2点の緯度・経度から直線距離（メートル）を計算する（ハバーサイン公式）"""
-    R = 6371000  # 地球の半径（m）
+    R = 6371000
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
     dphi = math.radians(lat2 - lat1)
     dlambda = math.radians(lon2 - lon1)
-
     a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
     return 2 * R * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
 def _calculate_match_fallback(lost, found, lost_feat=None, found_feat=None):
-    """Gemini API 未設定またはエラー時のフォールバック判定"""
     im_score = 0.0
     has_img = bool(
         lost_feat and found_feat and
@@ -186,7 +317,6 @@ def _calculate_match_fallback(lost, found, lost_feat=None, found_feat=None):
     elif 72 < diff_hours <= 168:
         date_score = 0.3
 
-    # 場所スコア（両方に緯度・経度がある場合は距離で判定、なければ文字列一致）
     loc_score = 0.0
     dist_m = None
     has_coords = (
@@ -218,30 +348,27 @@ def _calculate_match_fallback(lost, found, lost_feat=None, found_feat=None):
     total = sum(w * s for w, s in zip(weights, scores))
 
     reasons = []
-    if cat_score == 1.0:
-        reasons.append("カテゴリが一致しています")
-    if im_score >= 0.7:
-        reasons.append("画像の形状・色が類似しています")
-    if text_score >= 0.45:
-        reasons.append("名称や特徴の記述が類似しています")
-    if color_score >= 0.8:
-        reasons.append("色が一致しています")
-    if date_score >= 0.6:
-        reasons.append("発生日時が近接しています")
-    if dist_m is not None:
-        if dist_m <= 200:
-            reasons.append(f"場所が半径200m以内です（約{int(dist_m)}m）")
-        elif dist_m <= 500:
-            reasons.append(f"場所が近接しています（約{int(dist_m)}m）")
-    elif loc_score >= 0.5:
-        reasons.append("場所エリアが一致しています")
+    if cat_score > 0:
+        reasons.append(f"カテゴリ一致（{lost.category}）")
+    if color_score > 0:
+        reasons.append(f"色の類似（{lost.color}）")
+    if dist_m is not None and dist_m <= 500:
+        reasons.append(f"場所が近接（約{int(dist_m)}m以内）")
+    elif loc_score > 0:
+        reasons.append("場所エリアが一致")
+    if date_score >= 0.7:
+        reasons.append("発生日時が近接")
+    if im_score >= 0.6:
+        reasons.append(f"画像の色味・特徴が類似（{int(im_score * 100)}%）")
+    if not reasons:
+        reasons.append("名称・特徴のテキスト類似度による候補")
 
-    return total, im_score, json.dumps(reasons, ensure_ascii=False)
+    return round(total, 4), round(im_score, 4), json.dumps(reasons, ensure_ascii=False)
 
 
 def calculate_match(lost, found, lost_feat=None, found_feat=None):
-    """Gemini API が有効なら gemini-2.5-flash で判定し、失敗時はフォールバックで計算"""
-    if client is not None:
+    """Gemini API 優先で照合し、エラー・レート制限時はローカル判定へ自動フォールバック"""
+    if client:
         try:
             return _calculate_match_with_gemini(lost, found)
         except Exception as e:

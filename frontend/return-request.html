@@ -6,6 +6,7 @@
   <title>返却手続き・受け渡し調整 | FIND IT</title>
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/return-request.css" />
+  <script src="js/api.js"></script>
 </head>
 <body>
   <header>
@@ -32,36 +33,32 @@
     <div class="page-heading">
       <span class="pill-teal">返却手続き・受け取り申請</span>
       <h1>返却手続き・受け渡し調整</h1>
-      <p>本人確認のための特徴と希望する受け取り方法を入力して、登録者へ返却申請を送信します。</p>
+      <p>本人確認のための特徴と受け取り予定情報を入力して、登録者へ返却申請を送信します。</p>
     </div>
 
-    <!-- 対象アイテム概要カード（js/return-request.js が描画） -->
+    <!-- 対象アイテム概要カード -->
     <section class="panel-card" id="target-item-box">
       <p class="loading-text">対象アイテム情報を読み込んでいます...</p>
     </section>
 
-    <!-- ① 未申請時に表示：返却手続き申請フォーム -->
+    <!-- ① 未申請時に表示：返却手続き申請フォーム（「チャットで相談」は廃止） -->
     <section class="panel-card" id="request-form-panel">
       <h2 class="section-title">受け取り申請フォーム</h2>
 
       <form id="returnProcedureForm">
         <div class="form-group">
-          <label class="form-label">受け取り希望方法 <span class="req-badge">必須</span></label>
+          <label class="form-label">受け取り方法 <span class="req-badge">必須</span></label>
           <div class="radio-grid">
             <label class="radio-card">
               <input type="radio" name="contact_method" value="施設窓口での受け取り" checked />
               <span>施設窓口での受け取り</span>
-            </label>
-            <label class="radio-card">
-              <input type="radio" name="contact_method" value="チャットで相談" />
-              <span>チャットで相談</span>
             </label>
           </div>
         </div>
 
         <div class="form-row-2col">
           <div class="form-group">
-            <label for="preferred_datetime" class="form-label">希望日時（任意）</label>
+            <label for="preferred_datetime" class="form-label">受け取り希望日時（任意）</label>
             <input
               type="text"
               id="preferred_datetime"
@@ -71,12 +68,12 @@
           </div>
 
           <div class="form-group">
-            <label for="preferred_location" class="form-label">希望受け渡し場所（任意）</label>
+            <label for="preferred_location" class="form-label">施設窓口・交番名（任意）</label>
             <input
               type="text"
               id="preferred_location"
               class="form-input"
-              placeholder="例：岡山駅 中央改札前 / 大学事務局窓口"
+              placeholder="例：岡山駅 遺失物窓口 / 大学事務局窓口"
             />
           </div>
         </div>
@@ -101,11 +98,20 @@
       </form>
     </section>
 
-    <!-- ② 申請済み時に表示：申請サマリー ＆ 受け渡し調整チャット -->
+    <!-- ② 申請済み時に表示：申請サマリー ＆ 受け渡し連絡チャット -->
     <section class="panel-card" id="coordination-chat-panel" style="display: none;">
-      <div class="chat-header-row">
-        <span class="pill-blue">受け渡し連絡チャット</span>
-        <h2 class="section-title" style="margin: 6px 0 0;">登録者との受け渡し調整</h2>
+      <div class="chat-header-row" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
+        <div>
+          <span class="pill-blue">受け渡し連絡チャット</span>
+          <h2 class="section-title" style="margin: 6px 0 0;">登録者・申請者との受け渡し連絡</h2>
+        </div>
+        <button
+          type="button"
+          id="blockPartnerBtn"
+          style="height: 34px; padding: 0 12px; background: #fef2f2; color: #dc2626; border: 1px solid #fca5a5; border-radius: 8px; font-size: 12.5px; font-weight: 700; cursor: pointer;"
+        >
+          🚫 相手をブロック・通報する
+        </button>
       </div>
 
       <div id="sent-summary-box" class="summary-box"></div>
@@ -114,15 +120,17 @@
         <p class="loading-text">メッセージを読み込んでいます...</p>
       </div>
 
+      <div id="chat-moderation-alert" style="display:none; margin-top:8px; padding:10px 12px; background:#fef2f2; border:1px solid #fca5a5; border-radius:8px; color:#b91c1c; font-size:13px; font-weight:700;"></div>
+
       <form id="chatSendForm" class="chat-input-form">
         <input
           type="text"
           id="chatMessageInput"
           class="form-input"
-          placeholder="受け渡し時間や目印などのメッセージを入力..."
+          placeholder="窓口情報や受け取り予定日などの連絡を入力（個人情報・外部SNS誘導は禁止）..."
           required
         />
-        <button type="submit" class="btn-chat-send">送信</button>
+        <button type="submit" id="chatSendBtn" class="btn-chat-send">送信</button>
       </form>
     </section>
   </main>
