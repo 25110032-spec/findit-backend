@@ -89,13 +89,16 @@ def encode_image_to_data_url(image_bytes: bytes) -> str:
 
 
 def serialize_item(item: models.Item, viewer_user_id: Optional[int] = None) -> dict:
-    """Itemモデルを辞書変換（secret_note は登録者本人だけに公開）"""
+    """Itemモデルを辞書変換（secret_note は登録者本人だけに公開・拾得者ユーザー名を付与）"""
     is_owner = viewer_user_id is not None and int(item.user_id) == int(viewer_user_id)
+    finder_name = item.user.name if getattr(item, "user", None) and item.user else "不明なユーザー"
     return {
         "item_id": item.item_id,
         "public_id": item.public_id,
         "publicId": item.public_id,
         "user_id": item.user_id,
+        "user_name": finder_name,
+        "finder_name": finder_name,
         "item_type": item.item_type,
         "name": item.name,
         "category": item.category,
@@ -391,7 +394,7 @@ class StatusUpdate(BaseModel):
 
 
 class ReturnRequestCreate(BaseModel):
-    requester_user_id: int
+    requester_user_id: Optional[int] = None
     contact_method: str
     preferred_datetime: Optional[str] = None
     preferred_location: Optional[str] = None
@@ -400,16 +403,16 @@ class ReturnRequestCreate(BaseModel):
 
 class ReturnRequestStatusUpdate(BaseModel):
     status: str
-    user_id: int
+    user_id: Optional[int] = None
 
 
 class ReturnRequestBlockPayload(BaseModel):
-    user_id: int
+    user_id: Optional[int] = None
     reason: Optional[str] = "不適切な言動・規約違反のためブロック"
 
 
 class ReturnMessageCreate(BaseModel):
-    sender_user_id: int
+    sender_user_id: Optional[int] = None
     message_text: str
 
 
@@ -724,7 +727,6 @@ def get_user_return_requests(user_id: int, db: Session = Depends(get_db)):
         if not item:
             continue
 
-        # 相手から届いた未読メッセージ数をカウント
         unread_count = (
             db.query(models.ReturnMessage)
             .filter(
@@ -931,7 +933,6 @@ def get_item_detail(
     data = serialize_item(item, viewer_user_id=viewer_id)
     data["auto_delete_minutes"] = AUTO_DELETE_AFTER_MINUTES
 
-    # 閲覧者が承認済みまたは完了済みの申請者であるかを判定（画像ぼかし解除用）
     is_approved_requester = False
     if viewer_id is not None:
         approved_req = (
@@ -1005,22 +1006,25 @@ def delete_item(
 
 
 # -----------------------------
-# 返却手続き申請 ＆ チャット連携API（なりすまし防止・モデレーション・ブロック機能付き）
+# 返却手続き申請 ＆ チャット連携API（厳格なJWTアクセス制御・なりすまし防止・モデレーション付き）
 # -----------------------------
 @app.post("/api/v1/items/{item_identifier}/return-requests")
 def create_return_request(
     item_identifier: str,
     payload: ReturnRequestCreate,
+    current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     item = find_item_by_identifier(db, item_identifier)
     if not item:
         raise HTTPException(status_code=404, detail="アイテムが見つかりません")
 
-    if item.user_id == payload.requester_user_id:
+    if int(item.user_id) == int(current_user.user_id):
         raise HTTPException(status_code=400, detail="自分の投稿には返却申請できません")
 
-    # 申請メッセージ自体の安全性チェック
+    if not payload.message or len(payload.message.strip()) < 5:
+        raise HTTPException(status_code=400, detail="持ち主しか知り得ない情報（本人確認の詳細）を5文字以上で入力してください")
+
     is_safe, block_reason = ai.check_message_safety(payload.message)
     if not is_safe:
         raise HTTPException(status_code=400, detail=f"送信がブロックされました：{block_reason}")
@@ -1029,12 +1033,11 @@ def create_return_request(
         db.query(models.ReturnRequest)
         .filter(
             models.ReturnRequest.item_id == item.item_id,
-            models.ReturnRequest.requester_user_id == payload.requester_user_id,
+            models.ReturnRequest.requester_user_id == current_user.user_id,
         )
         .first()
     )
     if existing:
-        # なりすまし総当たり防止：一度見送り(REJECTED)またはブロック(BLOCKED)された場合は再申請不可
         if existing.status in ("REJECTED", "BLOCKED"):
             raise HTTPException(
                 status_code=403,
@@ -1053,12 +1056,12 @@ def create_return_request(
 
     new_req = models.ReturnRequest(
         item_id=item.item_id,
-        requester_user_id=payload.requester_user_id,
+        requester_user_id=current_user.user_id,
         owner_user_id=item.user_id,
         contact_method=payload.contact_method,
         preferred_datetime=payload.preferred_datetime,
         preferred_location=payload.preferred_location,
-        proof_message=payload.message,
+        proof_message=payload.message.strip(),
         status="PENDING",
     )
     db.add(new_req)
@@ -1081,6 +1084,7 @@ def create_return_request(
 def get_item_return_requests(
     item_identifier: str,
     user_id: Optional[int] = None,
+    current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     item = find_item_by_identifier(db, item_identifier)
@@ -1088,8 +1092,8 @@ def get_item_return_requests(
         raise HTTPException(status_code=404, detail="アイテムが見つかりません")
 
     query = db.query(models.ReturnRequest).filter(models.ReturnRequest.item_id == item.item_id)
-    if user_id is not None and item.user_id != user_id:
-        query = query.filter(models.ReturnRequest.requester_user_id == user_id)
+    if int(item.user_id) != int(current_user.user_id):
+        query = query.filter(models.ReturnRequest.requester_user_id == current_user.user_id)
 
     reqs = query.order_by(models.ReturnRequest.created_at.desc()).all()
     results = []
@@ -1097,7 +1101,6 @@ def get_item_return_requests(
         req_user = db.query(models.User).filter(models.User.user_id == r.requester_user_id).first()
         owner_user = db.query(models.User).filter(models.User.user_id == r.owner_user_id).first()
 
-        # なりすまし防止指標：申請者がこの拾得物登録より前に同カテゴリの紛失届を出していたか
         prior_lost = (
             db.query(models.Item)
             .filter(
@@ -1134,17 +1137,27 @@ def get_item_return_requests(
 def update_return_request_status(
     request_id: int,
     payload: ReturnRequestStatusUpdate,
+    current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     req = db.query(models.ReturnRequest).filter(models.ReturnRequest.request_id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="返却申請が見つかりません")
 
-    if req.owner_user_id != payload.user_id and req.requester_user_id != payload.user_id:
+    is_owner = int(req.owner_user_id) == int(current_user.user_id)
+    is_requester = int(req.requester_user_id) == int(current_user.user_id)
+
+    if not is_owner and not is_requester:
         raise HTTPException(status_code=403, detail="操作権限がありません")
 
     if req.status == "BLOCKED":
         raise HTTPException(status_code=400, detail="ブロック済みの申請は変更できません")
+
+    if payload.status in ("APPROVED", "REJECTED") and not is_owner:
+        raise HTTPException(status_code=403, detail="本人確認の承認・却下は拾得者（登録者）のみ実行できます")
+
+    if payload.status == "COMPLETED" and req.status != "APPROVED":
+        raise HTTPException(status_code=400, detail="拾得者が「本人と認める（承認）」を行った後に返却完了にできます")
 
     req.status = payload.status
     if payload.status == "COMPLETED":
@@ -1167,6 +1180,7 @@ def update_return_request_status(
 def block_return_request_partner(
     request_id: int,
     payload: ReturnRequestBlockPayload,
+    current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """相手ユーザーをブロック・通報し、以降のチャット送信を停止する"""
@@ -1174,11 +1188,11 @@ def block_return_request_partner(
     if not req:
         raise HTTPException(status_code=404, detail="返却申請が見つかりません")
 
-    if req.owner_user_id != payload.user_id and req.requester_user_id != payload.user_id:
+    if int(req.owner_user_id) != int(current_user.user_id) and int(req.requester_user_id) != int(current_user.user_id):
         raise HTTPException(status_code=403, detail="操作権限がありません")
 
     req.status = "BLOCKED"
-    req.blocked_by_user_id = payload.user_id
+    req.blocked_by_user_id = current_user.user_id
     req.block_reason = (payload.reason or "不適切な言動・規約違反のためブロック").strip()
     db.commit()
     db.refresh(req)
@@ -1194,25 +1208,28 @@ def block_return_request_partner(
 def get_return_messages(
     request_id: int,
     viewer_id: Optional[int] = None,
+    current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     req = db.query(models.ReturnRequest).filter(models.ReturnRequest.request_id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="返却申請が見つかりません")
 
-    # 閲覧者（viewer_id）が指定されている場合、相手からの未読メッセージを既読に更新
-    if viewer_id is not None:
-        updated = (
-            db.query(models.ReturnMessage)
-            .filter(
-                models.ReturnMessage.request_id == request_id,
-                models.ReturnMessage.sender_user_id != viewer_id,
-                models.ReturnMessage.is_read == False,
-            )
-            .update({"is_read": True}, synchronize_session=False)
+    # 厳格なJWTアクセス制限：拾得者（owner_user_id）と返還申請者（requester_user_id）の2人以外は閲覧不可
+    if int(req.owner_user_id) != int(current_user.user_id) and int(req.requester_user_id) != int(current_user.user_id):
+        raise HTTPException(status_code=403, detail="このチャット履歴を閲覧する権限がありません（当事者のみ閲覧可能）")
+
+    updated = (
+        db.query(models.ReturnMessage)
+        .filter(
+            models.ReturnMessage.request_id == request_id,
+            models.ReturnMessage.sender_user_id != current_user.user_id,
+            models.ReturnMessage.is_read == False,
         )
-        if updated:
-            db.commit()
+        .update({"is_read": True}, synchronize_session=False)
+    )
+    if updated:
+        db.commit()
 
     msgs = (
         db.query(models.ReturnMessage)
@@ -1239,19 +1256,20 @@ def get_return_messages(
 def create_return_message(
     request_id: int,
     payload: ReturnMessageCreate,
+    current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     req = db.query(models.ReturnRequest).filter(models.ReturnRequest.request_id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="返却申請が見つかりません")
 
-    if req.owner_user_id != payload.sender_user_id and req.requester_user_id != payload.sender_user_id:
-        raise HTTPException(status_code=403, detail="メッセージの送信権限がありません")
+    # 厳格なJWTアクセス制限：拾得者（owner_user_id）と返還申請者（requester_user_id）の2人以外は送信不可
+    if int(req.owner_user_id) != int(current_user.user_id) and int(req.requester_user_id) != int(current_user.user_id):
+        raise HTTPException(status_code=403, detail="このチャットにメッセージを送信する権限がありません（当事者のみ送信可能）")
 
     if req.status in ("BLOCKED", "REJECTED", "COMPLETED"):
         raise HTTPException(status_code=400, detail="このやりとりは終了またはブロックされているため送信できません")
 
-    # 不適切メッセージの自動ブロック（NGワード・個人情報・Gemini文脈判定）
     is_safe, block_reason = ai.check_message_safety(payload.message_text)
     if not is_safe:
         raise HTTPException(
@@ -1261,7 +1279,7 @@ def create_return_message(
 
     new_msg = models.ReturnMessage(
         request_id=request_id,
-        sender_user_id=payload.sender_user_id,
+        sender_user_id=current_user.user_id,
         message_text=payload.message_text.strip(),
         is_read=False,
     )
@@ -1269,12 +1287,11 @@ def create_return_message(
     db.commit()
     db.refresh(new_msg)
 
-    sender = db.query(models.User).filter(models.User.user_id == payload.sender_user_id).first()
     return {
         "message_id": new_msg.message_id,
         "request_id": new_msg.request_id,
         "sender_user_id": new_msg.sender_user_id,
-        "sender_name": sender.name if sender else "ユーザー",
+        "sender_name": current_user.name,
         "message_text": new_msg.message_text,
         "is_read": new_msg.is_read,
         "created_at": new_msg.created_at.isoformat(),

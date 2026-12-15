@@ -68,6 +68,17 @@
           <label class="form-label" for="image">
             画像 <span class="badge-optional">任意</span>
           </label>
+
+          <!-- 本人確認用情報写り込み防止の注意喚起バナー -->
+          <div style="background: #fef2f2; border: 1px solid #fca5a5; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px;">
+            <p style="margin: 0 0 4px; font-size: 13px; font-weight: 800; color: #b91c1c;">
+              ⚠️ 写真投稿時の重要なお知らせ（ぼかし無しで公開されます）
+            </p>
+            <p style="margin: 0; font-size: 12.5px; color: #7f1d1d; line-height: 1.55;">
+              なりすましによる不正受け取りを防ぐため、<strong>持ち主しか知り得ない情報（スマホの待ち受け画面、財布の中身のカード名・印字、シリアル番号、裏面の傷や刻印など）が写り込まないように撮影・投稿してください。</strong>
+            </p>
+          </div>
+
           <div class="file-drop-box">
             <input type="file" id="image" name="image" accept=".jpg, .jpeg, .png, .webp" class="file-input">
             <p class="file-hint">JPG, PNG, WEBP形式（最大5MB）※写真があるとAI画像照合の精度が上がります</p>

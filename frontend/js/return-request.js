@@ -25,6 +25,18 @@
     }
   }
 
+  function getAuthHeaders(includeJson = false) {
+    const headers = {};
+    if (includeJson) {
+      headers["Content-Type"] = "application/json";
+    }
+    const token = typeof getAccessToken === "function" ? getAccessToken() : null;
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+    return headers;
+  }
+
   function escapeHtml(str) {
     if (str === null || str === undefined) return "";
     return String(str)
@@ -43,17 +55,40 @@
     return /財布|身分証|免許証|マイナンバー|パスポート|学生証|保険証/.test(cat + name);
   }
 
-  // 「チャットで相談」を削除し、交番受け取り or 施設窓口受け取りのみに設定
+  function bindMethodRadioEvents() {
+    const radios = document.querySelectorAll('input[name="contact_method"]');
+    const facilityGroup = document.getElementById("facility-location-group");
+    const locInput = document.getElementById("preferred_location");
+
+    const updateVisibility = () => {
+      const checked = document.querySelector('input[name="contact_method"]:checked');
+      if (!checked || !facilityGroup) return;
+      if (checked.value === "チャットで相談して決める") {
+        facilityGroup.style.opacity = "0.65";
+        if (locInput) {
+          locInput.placeholder = "チャットで相談して決める場合は空欄でOK";
+        }
+      } else {
+        facilityGroup.style.opacity = "1";
+        if (locInput) {
+          locInput.placeholder = "例：岡山駅 遺失物窓口 / 大学事務局窓口";
+        }
+      }
+    };
+
+    radios.forEach((r) => r.addEventListener("change", updateVisibility));
+    updateVisibility();
+  }
+
   function configureFormForItem(item) {
     const radioGrid = document.querySelector(".radio-grid");
     const locInput = document.getElementById("preferred_location");
-    const proofTextarea = document.getElementById("proof_message");
     if (!radioGrid) return;
 
     if (isPoliceOnlyItem(item)) {
       const stationName = item.police_station
         ? item.police_station
-        : "届け出先の交番・警察署（申請後の連絡で確認）";
+        : "届け出先の交番・警察署（チャットで確認）";
       const methodValue = item.police_station
         ? `交番・警察署での受け取り（届け出先：${item.police_station}）`
         : "交番・警察署での受け取り";
@@ -61,53 +96,39 @@
       radioGrid.innerHTML = `
         <div style="background:#fffbeb;border:1px solid #f59e0b;border-radius:10px;padding:12px 14px;margin-bottom:6px;grid-column:1/-1;">
           <p style="margin:0 0 4px;font-size:13px;font-weight:800;color:#b45309;">
-            🚔 財布・身分証等の貴重品のため「交番・警察署での受け取り」のみとなります
+            🚔 貴重品のため「交番・警察署での受け取り」または「チャットで相談して決める」を選択できます
           </p>
-          <p style="margin:0;font-size:13.5px;color:#78350f;">
+          <p style="margin:0;font-size:13px;color:#78350f;">
             届け出先：<strong>${escapeHtml(stationName)}</strong>
           </p>
         </div>
-        <label class="radio-card" style="grid-column:1/-1;">
+        <label class="radio-card">
           <input type="radio" name="contact_method" value="${escapeHtml(methodValue)}" checked />
-          <span>交番・警察署での受け取り（届け出先：${escapeHtml(stationName)}）</span>
+          <span>交番・警察署での受け取り</span>
+        </label>
+        <label class="radio-card">
+          <input type="radio" name="contact_method" value="チャットで相談して決める" />
+          <span>💬 チャットで相談して決める</span>
         </label>
       `;
 
-      if (locInput) {
-        locInput.value = item.police_station || "";
-        locInput.placeholder = "例：岡山駅前交番 / 岡山西警察署";
-      }
-      if (proofTextarea) {
-        proofTextarea.placeholder =
-          "持ち主であることを確認できる特徴（カードの名義、財布の色・ブランド・傷など）と、交番・警察署へ受け取りに行く予定日を入力してください。";
+      if (locInput && item.police_station) {
+        locInput.value = item.police_station;
       }
     } else {
       radioGrid.innerHTML = `
-        <div style="background:#f0f9ff;border:1px solid #7dd3fc;border-radius:10px;padding:10px 14px;margin-bottom:6px;grid-column:1/-1;">
-          <p style="margin:0;font-size:12.5px;font-weight:700;color:#0369a1;">
-            🏢 安全な受け渡しのため、当事者同士の直接手渡しではなく「施設窓口での受け取り」となります。
-          </p>
-        </div>
-        <label class="radio-card" style="grid-column:1/-1;">
+        <label class="radio-card">
           <input type="radio" name="contact_method" value="施設窓口での受け取り" checked />
-          <span>施設窓口での受け取り</span>
+          <span>🏢 施設窓口での受け取り</span>
+        </label>
+        <label class="radio-card">
+          <input type="radio" name="contact_method" value="チャットで相談して決める" />
+          <span>💬 チャットで相談して決める</span>
         </label>
       `;
     }
-  }
 
-  function showRequestForm() {
-    if (chatPollingTimer) {
-      clearInterval(chatPollingTimer);
-      chatPollingTimer = null;
-    }
-    const formPanel = document.getElementById("request-form-panel");
-    const chatPanel = document.getElementById("coordination-chat-panel");
-    if (chatPanel) chatPanel.style.display = "none";
-    if (formPanel) formPanel.style.display = "block";
-    if (currentItemData) {
-      configureFormForItem(currentItemData);
-    }
+    bindMethodRadioEvents();
   }
 
   async function loadTargetItem() {
@@ -124,7 +145,10 @@
 
     try {
       const viewerQuery = loginUserId ? `?viewer_id=${encodeURIComponent(loginUserId)}` : "";
-      const res = await fetch(`${RETURN_API_BASE}/api/v1/items/${encodeURIComponent(publicId)}${viewerQuery}`);
+      const res = await fetch(
+        `${RETURN_API_BASE}/api/v1/items/${encodeURIComponent(publicId)}${viewerQuery}`,
+        { headers: getAuthHeaders(false) }
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
       const item = await res.json();
@@ -132,6 +156,7 @@
 
       const ownerId = Number(item.user_id ?? item.userId);
       const isOwner = Boolean(loginUserId && ownerId && loginUserId === ownerId);
+      const finderName = item.finder_name || item.user_name || "登録ユーザー";
 
       const typeLabel = item.item_type === "LOST" ? "落し物" : "拾得物";
       const dtText = item.event_datetime
@@ -140,19 +165,15 @@
 
       const rawImg = item.image_url || item.imageUrl;
       const imgUrl = rawImg && rawImg.startsWith("/") ? `${RETURN_API_BASE}${rawImg}` : rawImg;
-      const shouldBlur = Boolean(
-        imgUrl && item.item_type === "FOUND" && !isOwner && !item.is_approved_requester
-      );
 
+      // ぼかし無しで鮮明に表示
       const thumbHtml = imgUrl
-        ? `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(item.name)}" class="target-thumb" style="${shouldBlur ? "filter:blur(10px);" : ""}">`
+        ? `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(item.name)}" class="target-thumb">`
         : `<div class="target-thumb">画像なし</div>`;
 
       const stationDisplay = item.police_station
         ? `<p class="target-meta" style="color:#b45309;font-weight:700;">🚔 届け出先の交番・警察署：${escapeHtml(item.police_station)}</p>`
-        : isPoliceOnlyItem(item)
-          ? `<p class="target-meta" style="color:#b45309;font-weight:700;">🚔 届け出先の交番・警察署：未記載（申請後の連絡で確認できます）</p>`
-          : "";
+        : "";
 
       const secretDisplay = isOwner && item.secret_note
         ? `<p class="target-meta" style="color:#0369a1;font-weight:700;background:#f0f9ff;padding:6px 10px;border-radius:8px;margin-top:6px;">🔒 あなたが設定した秘密の特徴：${escapeHtml(item.secret_note)}</p>`
@@ -167,6 +188,7 @@
               <span class="badge-teal">${escapeHtml(item.category)}</span>
             </div>
             <h2 class="target-name">${escapeHtml(item.name)}</h2>
+            <p class="target-meta">👤 拾得者：<strong>${escapeHtml(finderName)}</strong></p>
             <p class="target-meta">📍 場所：${escapeHtml(item.location)}</p>
             ${stationDisplay}
             <p class="target-meta">🕒 日時：${escapeHtml(dtText)}</p>
@@ -182,7 +204,8 @@
 
       if (loginUserId && !forceForm) {
         const reqRes = await fetch(
-          `${RETURN_API_BASE}/api/v1/items/${encodeURIComponent(publicId)}/return-requests?user_id=${encodeURIComponent(loginUserId)}`
+          `${RETURN_API_BASE}/api/v1/items/${encodeURIComponent(publicId)}/return-requests?user_id=${encodeURIComponent(loginUserId)}`,
+          { headers: getAuthHeaders(false) }
         );
         if (reqRes.ok) {
           const reqList = await reqRes.json();
@@ -218,7 +241,7 @@
 
     const res = await fetch(`${RETURN_API_BASE}/api/v1/return-requests/${activeRequestId}/status`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: getAuthHeaders(true),
       body: JSON.stringify({ status: newStatus, user_id: userId })
     });
     if (res.ok) {
@@ -242,7 +265,7 @@
     try {
       const res = await fetch(`${RETURN_API_BASE}/api/v1/return-requests/${activeRequestId}/block`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({
           user_id: userId,
           reason: reasonInput.trim() || "ユーザーによるブロック・通報"
@@ -272,22 +295,18 @@
     if (chatPanel) chatPanel.style.display = "block";
 
     const statusMap = {
-      PENDING: "申請受付中（本人確認・受け取り調整中）",
-      APPROVED: "承認済み（受け渡し・窓口受け取り調整中）",
-      COMPLETED: "返却完了",
-      REJECTED: "見送り（特徴不一致のため拒否）",
-      BLOCKED: "ブロック済み（連絡停止中）"
+      PENDING: "⏳ 本人確認中（拾得者が持ち主かどうか審査中）",
+      APPROVED: "✅ 本人確認済み（受け渡し日時・場所を調整中）",
+      COMPLETED: "🎉 返却完了",
+      REJECTED: "❌ 見送り（本人確認不一致のため拒否）",
+      BLOCKED: "🚫 ブロック済み（連絡停止中）"
     };
     const statusLabel = statusMap[req.status] || req.status;
 
     const methodText = req.contact_method || req.contactMethod || "";
-    const isPolicePickup =
-      methodText.includes("交番") || methodText.includes("警察署") || isPoliceOnlyItem(item);
-    const isFacilityPickup = methodText.includes("施設窓口");
     const isClosedState =
       req.status === "COMPLETED" || req.status === "REJECTED" || req.status === "BLOCKED";
 
-    // 終了・ブロック済みなら送信フォームとブロックボタンを無効化
     if (isClosedState) {
       if (chatForm) chatForm.style.display = "none";
       if (blockBtn) blockBtn.style.display = "none";
@@ -296,74 +315,59 @@
     }
 
     const policeStationName =
-      item?.police_station || req.preferred_location || req.preferredLocation || "未指定（連絡欄で確認）";
+      item?.police_station || req.preferred_location || req.preferredLocation || "チャットで相談して決定";
 
-    // なりすまし防止バッジ（投稿者画面に表示）
     const trustBadgeHtml = isOwner
       ? req.has_prior_lost_report
         ? `<div style="margin:8px 0;padding:8px 12px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;color:#166534;font-size:12.5px;font-weight:700;">
              ✅ 信頼度指標：この申請者は拾得物登録より前に同じカテゴリの「落し物（LOST）」を事前登録しています。
            </div>`
         : `<div style="margin:8px 0;padding:8px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;color:#92400e;font-size:12.5px;font-weight:700;">
-             ⚠️ 注意：この申請者による事前の紛失届（LOST投稿）は見つかりませんでした。秘密の特徴と一致するか慎重に確認してください。
+             ⚠️ 注意：この申請者による事前の紛失届（LOST投稿）は見つかりませんでした。チャットで質問して本当に持ち主か確定してから承認してください。
            </div>`
       : "";
-
-    let guideHtml = "";
-    if (!isClosedState) {
-      if (isPolicePickup) {
-        guideHtml = `
-          <div style="margin-top:10px;padding:10px 12px;background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;color:#78350f;font-size:12.5px;line-height:1.6;">
-            <strong>🚔 交番・警察署での受け取り案内：</strong><br>
-            ・届け出先の交番・警察署：<strong>${escapeHtml(policeStationName)}</strong><br>
-            1. 登録者から<strong>遺失物受理番号</strong>（控えている場合）を確認してください。<br>
-            2. <strong>本人確認書類（免許証・学生証など）</strong>を持参し、上記窓口で受け取ってください。<br>
-            3. 受け取り後、「交番・警察署で受け取り完了にする」を押してください。
-          </div>`;
-      } else if (isFacilityPickup) {
-        guideHtml = `
-          <div style="margin-top:10px;padding:10px 12px;background:#f0f9ff;border:1px solid #7dd3fc;border-radius:8px;color:#0c4a6e;font-size:12.5px;line-height:1.6;">
-            <strong>🏢 施設窓口での受け取り手順：</strong><br>
-            1. 預け先の施設窓口（駅窓口・大学事務局・店舗インフォメーション等）を確認します。<br>
-            2. <strong>本人確認書類（学生証・免許証など）</strong>を持参し、窓口で受け取ってください。<br>
-            3. 受け取り後、「施設窓口で受け取り完了にする」を押してください。
-          </div>`;
-      }
-    }
 
     let actionButtonsHtml = "";
     if (!isClosedState) {
       if (isOwner) {
-        const approveBtn =
-          req.status === "PENDING"
-            ? `<button type="button" id="approveReqBtn" style="height:36px;padding:0 16px;background:#0284c7;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
-                 本人確認OK（承認する）
-               </button>`
-            : "";
-
-        const completeBtn = `
-          <button type="button" id="markCompleteBtn" style="height:36px;padding:0 16px;background:#0d9488;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
-            ${isPolicePickup ? "交番・警察署で受け取り完了にする" : "施設窓口で受け取り完了にする"}
-          </button>`;
-
-        const rejectBtn = `
-          <button type="button" id="rejectReqBtn" style="height:36px;padding:0 16px;background:#ffffff;color:#dc2626;border:1px solid #fca5a5;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
-            見送り（拒否する）
-          </button>`;
-
-        actionButtonsHtml = `
-          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
-            ${approveBtn}
-            ${completeBtn}
-            ${rejectBtn}
-          </div>`;
+        if (req.status === "PENDING") {
+          actionButtonsHtml = `
+            <div style="margin-top:12px;padding:12px;background:#f0f9ff;border:1px solid #7dd3fc;border-radius:10px;">
+              <p style="margin:0 0 8px;font-size:12.5px;font-weight:700;color:#0369a1;">
+                👇 申請者の「本人確認情報」やチャットでの回答を確認し、持ち主本人と認める場合は承認してください（承認後に返却完了へ進めます）。
+              </p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="approveReqBtn" style="height:38px;padding:0 16px;background:#0284c7;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
+                  ✅ 本人と認める（承認して受け渡しへ進む）
+                </button>
+                <button type="button" id="rejectReqBtn" style="height:38px;padding:0 16px;background:#ffffff;color:#dc2626;border:1px solid #fca5a5;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
+                  ❌ 本人ではない（見送り・拒否する）
+                </button>
+              </div>
+            </div>`;
+        } else if (req.status === "APPROVED") {
+          actionButtonsHtml = `
+            <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="markCompleteBtn" style="height:38px;padding:0 16px;background:#0d9488;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
+                🎉 受け渡し・返却完了にする
+              </button>
+            </div>`;
+        }
       } else {
-        actionButtonsHtml = `
-          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" id="markCompleteBtn" style="height:36px;padding:0 16px;background:#0d9488;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
-              ${isPolicePickup ? "交番・警察署で受け取り完了にする" : "施設窓口で受け取り完了にする"}
-            </button>
-          </div>`;
+        if (req.status === "PENDING") {
+          actionButtonsHtml = `
+            <div style="margin-top:12px;padding:10px 12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;color:#475569;font-size:12.5px;font-weight:600;">
+              ⏳ 現在、拾得者があなたの本人確認情報（持ち主しか知らない特徴）を確認しています。追加の質問がチャットに届く場合があります。
+            </div>`;
+        } else if (req.status === "APPROVED") {
+          actionButtonsHtml = `
+            <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <button type="button" id="markCompleteBtn" style="height:38px;padding:0 16px;background:#0d9488;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
+                🎉 受け取り完了にする
+              </button>
+              <span style="font-size:12px;color:#0f766e;font-weight:700;">※拾得者により本人確認が承認されました！チャットで受け渡し場所・日時を決定してください。</span>
+            </div>`;
+        }
       }
     }
 
@@ -386,12 +390,11 @@
     if (summaryBox) {
       summaryBox.innerHTML = `
         <strong>【返却申請の内容】</strong>（ステータス：${escapeHtml(statusLabel)}）<br>
-        ・受け取り方法：${escapeHtml(methodText)}<br>
-        ・希望日時／予定日：${escapeHtml(req.preferred_datetime || req.preferredDatetime || "未指定")}<br>
-        ・届け出先交番／施設窓口：${escapeHtml(policeStationName)}<br>
-        ・本人確認の特徴：${escapeHtml(req.proof_message || req.message)}
+        ・受け取り方法：<strong>${escapeHtml(methodText)}</strong><br>
+        ・希望日時／予定日：${escapeHtml(req.preferred_datetime || req.preferredDatetime || "チャットで相談")}<br>
+        ・施設窓口／受け渡し候補：${escapeHtml(policeStationName)}<br>
+        ・🔐 本人確認用の回答（持ち主しか知らない情報）：<span style="background:#fef9c3;padding:2px 6px;border-radius:4px;font-weight:700;">${escapeHtml(req.proof_message || req.message)}</span>
         ${trustBadgeHtml}
-        ${guideHtml}
         ${actionButtonsHtml}
         ${statusNoticeHtml}
       `;
@@ -400,7 +403,7 @@
       if (approveBtn) {
         approveBtn.addEventListener("click", () => {
           approveBtn.disabled = true;
-          updateRequestStatus("APPROVED", "本人確認の内容を承認し、受け渡し手続きを進めますか？");
+          updateRequestStatus("APPROVED", "申請者を「真の持ち主（本人）」と認めて承認し、受け渡し手続きへ進めますか？");
         });
       }
 
@@ -408,7 +411,7 @@
       if (completeBtn) {
         completeBtn.addEventListener("click", () => {
           completeBtn.disabled = true;
-          updateRequestStatus("COMPLETED", "受け取りが完了し、このアイテムを「解決済み」にしますか？");
+          updateRequestStatus("COMPLETED", "受け渡し・受け取りが完了し、このアイテムを「解決済み」にしますか？");
         });
       }
 
@@ -439,8 +442,15 @@
     const myUserId = getCurrentUserId();
 
     try {
-      const viewerQuery = myUserId ? `?viewer_id=${encodeURIComponent(myUserId)}` : "";
-      const res = await fetch(`${RETURN_API_BASE}/api/v1/return-requests/${activeRequestId}/messages${viewerQuery}`);
+      const res = await fetch(
+        `${RETURN_API_BASE}/api/v1/return-requests/${activeRequestId}/messages`,
+        { headers: getAuthHeaders(false) }
+      );
+      if (res.status === 403) {
+        listEl.innerHTML = '<p style="font-size:13px;color:#dc2626;font-weight:700;margin:0;">⛔ アクセス権限がありません（このチャットは拾得者と返還申請者の当事者2人のみ閲覧できます）。</p>';
+        if (chatPollingTimer) clearInterval(chatPollingTimer);
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const messages = await res.json();
 
@@ -450,7 +460,7 @@
       lastRenderedMessageCount = messages.length;
 
       if (messages.length === 0) {
-        listEl.innerHTML = '<p style="font-size:13px;color:#64748b;margin:0;">まだメッセージはありません。届け出先の交番・受理番号や窓口での受け取り予定日などの連絡を送信できます。</p>';
+        listEl.innerHTML = '<p style="font-size:13px;color:#64748b;margin:0;">まだメッセージはありません。持ち主かどうか確認するための質問や、承認後の受け渡し場所・日時の相談を送信できます。</p>';
         return;
       }
 
@@ -509,17 +519,23 @@
         const preferredLocation = document.getElementById("preferred_location").value.trim();
         const proofMessage = document.getElementById("proof_message").value.trim();
 
+        if (!proofMessage) {
+          msgEl.style.color = "#dc2626";
+          msgEl.textContent = "持ち主しか知り得ない情報（本人確認用の特徴）は必須入力です。";
+          return;
+        }
+
         btnEl.disabled = true;
         btnEl.textContent = "送信中...";
         msgEl.style.color = "#0284c7";
-        msgEl.textContent = "返却手続きを送信しています...";
+        msgEl.textContent = "本人確認情報を送信しています...";
 
         try {
           const res = await fetch(
             `${RETURN_API_BASE}/api/v1/items/${encodeURIComponent(publicId)}/return-requests`,
             {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: getAuthHeaders(true),
               body: JSON.stringify({
                 requester_user_id: userId,
                 contact_method: method,
@@ -544,7 +560,7 @@
           msgEl.style.color = "#dc2626";
           msgEl.textContent = err.message || "送信に失敗しました。";
           btnEl.disabled = false;
-          btnEl.textContent = "返却手続きを申し込む";
+          btnEl.textContent = "本人確認情報を送信して返却を申し込む";
         }
       });
     }
@@ -573,7 +589,7 @@
             `${RETURN_API_BASE}/api/v1/return-requests/${activeRequestId}/messages`,
             {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: getAuthHeaders(true),
               body: JSON.stringify({
                 sender_user_id: userId,
                 message_text: text

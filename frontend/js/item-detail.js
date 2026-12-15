@@ -115,7 +115,7 @@ async function fetchItemDetail() {
           }
         } else if (guideText && (policeStation || isValuable)) {
           const stationText = policeStation ? `「${policeStation}」` : "届け出先の交番・警察署";
-          guideText.textContent = `このアイテムは貴重品のため、トラブル防止の観点から${stationText}での受け取りとなります。返却手続き画面から確認・連絡を進めてください。`;
+          guideText.textContent = `このアイテムは貴重品のため、${stationText}またはチャットで本人確認のうえ受け渡し調整を行います。返却手続き画面へ進んでください。`;
         }
       }
     }
@@ -137,25 +137,9 @@ function renderItemDetail(item, isMyPost) {
     ? `${API_BASE_URL}${rawImg}`
     : rawImg;
 
-  // なりすまし防止：拾得物で、投稿者本人でも承認済み申請者でもない場合は画像をぼかす
-  const shouldBlurImage = Boolean(
-    imageUrl &&
-    item.item_type === "FOUND" &&
-    !isMyPost &&
-    !item.is_approved_requester
-  );
-
+  // 画像のぼかしを解除し、常に鮮明表示
   const imageHtml = imageUrl
-    ? shouldBlurImage
-      ? `
-        <div style="position:relative;overflow:hidden;border-radius:12px;margin-bottom:14px;">
-          <img src="${escapeHtml(imageUrl)}" alt="登録画像（なりすまし防止のためぼかし表示）" class="detail-image" style="filter:blur(12px);transform:scale(1.06);margin-bottom:0;">
-          <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,0.35);color:#fff;font-size:13px;font-weight:700;padding:12px;text-align:center;">
-            🔒 なりすまし防止のため画像をぼかしています（本人確認承認後に鮮明表示されます）
-          </div>
-        </div>
-      `
-      : `<img src="${escapeHtml(imageUrl)}" alt="登録画像" class="detail-image">`
+    ? `<img src="${escapeHtml(imageUrl)}" alt="登録画像" class="detail-image">`
     : "";
 
   const statusText = STATUS_LABELS[item.status] || item.status || "不明";
@@ -164,6 +148,8 @@ function renderItemDetail(item, isMyPost) {
     ? new Date(rawDate).toLocaleString("ja-JP")
     : "未設定";
   const elapsedLabel = calcElapsedDaysLabel(rawDate, item.item_type);
+  const finderName = item.finder_name || item.user_name || "登録ユーザー";
+  const posterLabel = item.item_type === "LOST" ? "登録者（落とし主）" : "拾得者（登録ユーザー）";
 
   const isValuable = VALUABLE_CATEGORIES.includes(item.category);
   const policeStation = (item.police_station || "").trim();
@@ -191,7 +177,6 @@ function renderItemDetail(item, isMyPost) {
     `
     : "";
 
-  // 投稿者本人のみ閲覧可能な秘密の特徴行
   const secretRowHtml = isMyPost
     ? `
       <tr>
@@ -203,27 +188,13 @@ function renderItemDetail(item, isMyPost) {
       ? `
         <tr>
           <th>🔒 本人確認用の秘密の特徴</th>
-          <td style="color:#0369a1;font-size:13px;">設定済み（返却申請時に一致確認を行います）</td>
+          <td style="color:#0369a1;font-size:13px;">設定済み（返却申請時に持ち主しか知らない情報を入力して照合します）</td>
         </tr>
       `
       : "";
 
   const elapsedBadgeHtml = elapsedLabel
     ? `<span style="display:inline-block;margin-left:8px;padding:2px 10px;border-radius:999px;background:#fef3c7;color:#b45309;font-size:12px;font-weight:800;">⏱ ${escapeHtml(elapsedLabel)}</span>`
-    : "";
-
-  // 緯度・経度があるかチェック
-  const lat = item.latitude !== undefined && item.latitude !== null ? Number(item.latitude) : null;
-  const lng = item.longitude !== undefined && item.longitude !== null ? Number(item.longitude) : null;
-  const hasCoords = lat !== null && lng !== null && !Number.isNaN(lat) && !Number.isNaN(lng);
-
-  const mapSectionHtml = hasCoords
-    ? `
-      <div style="margin-top: 20px;">
-        <h3 style="font-size: 16px; margin-bottom: 8px;">登録された場所の地図（半径200mエリア）</h3>
-        <div id="detail-map" style="width: 100%; height: 300px; border-radius: 10px; border: 1px solid #cbd5e1; z-index: 1;"></div>
-      </div>
-    `
     : "";
 
   detailContainer.innerHTML = `
@@ -233,6 +204,10 @@ function renderItemDetail(item, isMyPost) {
       <tr>
         <th>公開ID</th>
         <td>${escapeHtml(item.publicId || item.public_id || targetId)}</td>
+      </tr>
+      <tr>
+        <th>${posterLabel}</th>
+        <td><strong>👤 ${escapeHtml(finderName)}</strong></td>
       </tr>
       <tr>
         <th>名称</th>
@@ -261,29 +236,7 @@ function renderItemDetail(item, isMyPost) {
         <td><span id="current-status-badge" class="status-badge">${escapeHtml(statusText)}</span></td>
       </tr>
     </table>
-    ${mapSectionHtml}
   `;
-
-  // 座標があれば地図を描画
-  if (hasCoords && typeof L !== "undefined") {
-    const map = L.map("detail-map").setView([lat, lng], 16);
-
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors"
-    }).addTo(map);
-
-    L.marker([lat, lng])
-      .addTo(map)
-      .bindPopup(escapeHtml(item.location || "登録場所"))
-      .openPopup();
-
-    L.circle([lat, lng], {
-      radius: 200,
-      color: "#0284c7",
-      fillColor: "#38bdf8",
-      fillOpacity: 0.2
-    }).addTo(map);
-  }
 }
 
 async function updateStatus() {
