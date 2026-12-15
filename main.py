@@ -88,15 +88,31 @@ def encode_image_to_data_url(image_bytes: bytes) -> str:
     return f"data:image/jpeg;base64,{b64}"
 
 
+def build_user_map(db: Session, user_ids: list) -> dict:
+    """ユーザーIDのリストから表示名（空欄時はメールの@前）の辞書を作成"""
+    clean_ids = list({int(uid) for uid in user_ids if uid is not None})
+    if not clean_ids:
+        return {}
+    users = db.query(models.User).filter(models.User.user_id.in_(clean_ids)).all()
+    result = {}
+    for u in users:
+        display_name = (u.name or "").strip()
+        if not display_name and u.email:
+            display_name = u.email.split("@")[0]
+        result[int(u.user_id)] = display_name or "登録ユーザー"
+    return result
+
+
 def serialize_item(item: models.Item, viewer_user_id: Optional[int] = None, user_map: Optional[dict] = None) -> dict:
     """Itemモデルを辞書変換（secret_note は登録者本人だけに公開・拾得者ユーザー名を確実に付与）"""
     is_owner = viewer_user_id is not None and int(item.user_id) == int(viewer_user_id)
 
     finder_name = None
-    if user_map and item.user_id in user_map:
-        finder_name = user_map[item.user_id]
-    elif getattr(item, "user", None) and item.user and item.user.name:
-        finder_name = item.user.name
+    if user_map and int(item.user_id) in user_map:
+        finder_name = user_map[int(item.user_id)]
+    elif getattr(item, "user", None) and item.user:
+        raw_name = (item.user.name or "").strip()
+        finder_name = raw_name if raw_name else (item.user.email.split("@")[0] if item.user.email else None)
 
     if not finder_name:
         finder_name = "登録ユーザー"
@@ -425,8 +441,12 @@ def register_user(user: UserRegister, db: Session = Depends(get_db)):
     if existing:
         raise HTTPException(status_code=400, detail="このメールアドレスは既に登録されています")
 
+    clean_name = user.name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="ユーザー名を入力してください")
+
     new_user = models.User(
-        name=user.name,
+        name=clean_name,
         email=user.email,
         password_hash=user.password,
     )
@@ -669,8 +689,7 @@ def get_user_items(user_id: int, db: Session = Depends(get_db)):
         .order_by(models.Item.event_datetime.desc())
         .all()
     )
-    user = db.query(models.User).filter(models.User.user_id == user_id).first()
-    user_map = {user.user_id: user.name} if user else {}
+    user_map = build_user_map(db, [user_id])
     return [serialize_item(item, viewer_user_id=user_id, user_map=user_map) for item in items]
 
 
@@ -772,13 +791,7 @@ def search_items(
         )
 
     items = query.order_by(models.Item.event_datetime.desc()).all()
-
-    user_ids = list({item.user_id for item in items if item.user_id is not None})
-    user_map = {}
-    if user_ids:
-        users = db.query(models.User).filter(models.User.user_id.in_(user_ids)).all()
-        user_map = {u.user_id: u.name for u in users}
-
+    user_map = build_user_map(db, [item.user_id for item in items])
     results = [serialize_item(item, viewer_user_id=user_id, user_map=user_map) for item in items]
 
     return {"total": len(results), "items": results}
@@ -835,24 +848,32 @@ def get_item_matches(item_identifier: str, db: Session = Depends(get_db)):
                 .all()
             )
 
-    candidates = []
+    cand_items = []
     for m in matches:
         cand_id = m.found_item_id if target.item_type == "LOST" else m.lost_item_id
         cand = db.query(models.Item).filter(models.Item.item_id == cand_id).first()
-        if not cand or cand.status != "ACTIVE":
-            continue
+        if cand and cand.status == "ACTIVE":
+            cand_items.append((m, cand))
 
+    user_map = build_user_map(db, [target.user_id] + [c.user_id for _, c in cand_items])
+
+    candidates = []
+    for m, cand in cand_items:
         try:
             reasons_list = json.loads(m.match_reason) if m.match_reason else []
         except Exception:
             reasons_list = [m.match_reason] if m.match_reason else []
 
         img_url = format_image_url(cand.image_path)
+        finder_name = user_map.get(int(cand.user_id), "登録ユーザー")
         candidates.append({
             "item_id": cand.item_id,
             "itemId": cand.item_id,
             "public_id": cand.public_id,
             "publicId": cand.public_id,
+            "user_id": cand.user_id,
+            "user_name": finder_name,
+            "finder_name": finder_name,
             "item_type": cand.item_type,
             "name": cand.name,
             "category": cand.category,
@@ -879,6 +900,7 @@ def get_item_matches(item_identifier: str, db: Session = Depends(get_db)):
         "target_item": {
             "item_id": target.item_id,
             "public_id": target.public_id,
+            "user_name": user_map.get(int(target.user_id), "登録ユーザー"),
             "item_type": target.item_type,
             "name": target.name,
             "category": target.category,
@@ -905,9 +927,7 @@ def get_item_detail(
     if not item:
         raise HTTPException(status_code=404, detail="アイテムが見つかりません")
 
-    u = db.query(models.User).filter(models.User.user_id == item.user_id).first()
-    user_map = {u.user_id: u.name} if u else {}
-
+    user_map = build_user_map(db, [item.user_id])
     data = serialize_item(item, viewer_user_id=viewer_id, user_map=user_map)
     data["auto_delete_minutes"] = AUTO_DELETE_AFTER_MINUTES
 
