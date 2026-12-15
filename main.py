@@ -286,92 +286,29 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 
-def seed_initial_data():
+def cleanup_sample_data():
+    """過去のテスト用サンプルデータを削除"""
     db = SessionLocal()
     try:
-        demo_email = "station-desk@findit.example.com"
-        demo_user = db.query(models.User).filter(models.User.email == demo_email).first()
-        if not demo_user:
-            demo_user = models.User(
-                name="岡山駅 遺失物取扱窓口（サンプル）",
-                email=demo_email,
-                password_hash="demo1234",
-                role="USER",
-            )
-            db.add(demo_user)
-            db.commit()
-            db.refresh(demo_user)
+        sample_ids = ["FOUND-SAMPLE-0001", "FOUND-SAMPLE-0002", "FOUND-SAMPLE-0003"]
+        sample_items = db.query(models.Item).filter(models.Item.public_id.in_(sample_ids)).all()
+        for item in sample_items:
+            permanently_delete_item(db, item)
 
-        now = datetime.now()
-        samples = [
-            {
-                "public_id": "FOUND-SAMPLE-0001",
-                "name": "黒色の二つ折りレザー財布",
-                "category": "財布",
-                "color": "黒",
-                "description": "改札付近のベンチで拾得し、交番へ届け出済みです。受け取り時は本人確認が必要です。",
-                "secret_note": "内側にイニシャルの刻印と青い交通系ICカードが入っている",
-                "event_datetime": now - timedelta(hours=5),
-                "location": "岡山駅 中央改札付近",
-                "police_station": "岡山駅前交番",
-            },
-            {
-                "public_id": "FOUND-SAMPLE-0002",
-                "name": "白色のワイヤレスイヤホンケース",
-                "category": "イヤホン・電子機器",
-                "color": "白",
-                "description": "透明の保護カバーが付いたワイヤレスイヤホンです。",
-                "secret_note": "右耳側のみわずかな擦り傷あり",
-                "event_datetime": now - timedelta(days=1, hours=2),
-                "location": "イオンモール岡山 1F",
-                "police_station": None,
-            },
-            {
-                "public_id": "FOUND-SAMPLE-0003",
-                "name": "青いキーホルダー付きの鍵束",
-                "category": "鍵",
-                "color": "青",
-                "description": "鍵が2本と青いアクリルキーホルダーが付いています。交番へ届け出済みです。",
-                "secret_note": "キーホルダーの裏に数字の刻印あり",
-                "event_datetime": now - timedelta(days=2),
-                "location": "岡山大学 津島キャンパス 図書館前",
-                "police_station": "岡山西警察署 津島交番",
-            },
-        ]
+        demo_user = db.query(models.User).filter(models.User.email == "station-desk@findit.example.com").first()
+        if demo_user:
+            remaining = db.query(models.Item).filter(models.Item.user_id == demo_user.user_id).count()
+            if remaining == 0:
+                db.delete(demo_user)
 
-        for s in samples:
-            existing = db.query(models.Item).filter(models.Item.public_id == s["public_id"]).first()
-            if existing:
-                existing.name = s["name"]
-                existing.category = s["category"]
-                existing.color = s["color"]
-                existing.description = s["description"]
-                existing.secret_note = s["secret_note"]
-                existing.location = s["location"]
-                existing.police_station = s["police_station"]
-            else:
-                db.add(
-                    models.Item(
-                        public_id=s["public_id"],
-                        user_id=demo_user.user_id,
-                        item_type="FOUND",
-                        name=s["name"],
-                        category=s["category"],
-                        color=s["color"],
-                        description=s["description"],
-                        secret_note=s["secret_note"],
-                        event_datetime=s["event_datetime"],
-                        location=s["location"],
-                        police_station=s["police_station"],
-                        status="ACTIVE",
-                    )
-                )
         db.commit()
+    except Exception as e:
+        print(f"[SAMPLE CLEANUP NOTICE] {e}")
     finally:
         db.close()
 
 
-seed_initial_data()
+cleanup_sample_data()
 
 
 # -----------------------------
