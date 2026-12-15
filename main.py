@@ -88,10 +88,19 @@ def encode_image_to_data_url(image_bytes: bytes) -> str:
     return f"data:image/jpeg;base64,{b64}"
 
 
-def serialize_item(item: models.Item, viewer_user_id: Optional[int] = None) -> dict:
-    """Itemモデルを辞書変換（secret_note は登録者本人だけに公開・拾得者ユーザー名を付与）"""
+def serialize_item(item: models.Item, viewer_user_id: Optional[int] = None, user_map: Optional[dict] = None) -> dict:
+    """Itemモデルを辞書変換（secret_note は登録者本人だけに公開・拾得者ユーザー名を確実に付与）"""
     is_owner = viewer_user_id is not None and int(item.user_id) == int(viewer_user_id)
-    finder_name = item.user.name if getattr(item, "user", None) and item.user else "不明なユーザー"
+
+    finder_name = None
+    if user_map and item.user_id in user_map:
+        finder_name = user_map[item.user_id]
+    elif getattr(item, "user", None) and item.user and item.user.name:
+        finder_name = item.user.name
+
+    if not finder_name:
+        finder_name = "登録ユーザー"
+
     return {
         "item_id": item.item_id,
         "public_id": item.public_id,
@@ -287,19 +296,39 @@ app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 
 def cleanup_sample_data():
-    """過去のテスト用サンプルデータを削除"""
+    """過去のテスト用サンプルデータ・サンプルユーザーをすべて削除"""
     db = SessionLocal()
     try:
-        sample_ids = ["FOUND-SAMPLE-0001", "FOUND-SAMPLE-0002", "FOUND-SAMPLE-0003"]
-        sample_items = db.query(models.Item).filter(models.Item.public_id.in_(sample_ids)).all()
+        sample_items = db.query(models.Item).filter(models.Item.public_id.like("%SAMPLE%")).all()
         for item in sample_items:
             permanently_delete_item(db, item)
 
-        demo_user = db.query(models.User).filter(models.User.email == "station-desk@findit.example.com").first()
-        if demo_user:
-            remaining = db.query(models.Item).filter(models.Item.user_id == demo_user.user_id).count()
-            if remaining == 0:
-                db.delete(demo_user)
+        demo_users = (
+            db.query(models.User)
+            .filter(
+                (models.User.email == "station-desk@findit.example.com")
+                | (models.User.email.like("%@findit.example.com"))
+                | (models.User.name.like("%サンプル%"))
+            )
+            .all()
+        )
+        for u in demo_users:
+            u_items = db.query(models.Item).filter(models.Item.user_id == u.user_id).all()
+            for item in u_items:
+                permanently_delete_item(db, item)
+            db.query(models.Otp).filter(models.Otp.user_id == u.user_id).delete(synchronize_session=False)
+            db.delete(u)
+
+        named_samples = (
+            db.query(models.Item)
+            .filter(
+                (models.Item.name.like("%サンプル%"))
+                | (models.Item.description.like("%サンプル%"))
+            )
+            .all()
+        )
+        for item in named_samples:
+            permanently_delete_item(db, item)
 
         db.commit()
     except Exception as e:
@@ -640,7 +669,9 @@ def get_user_items(user_id: int, db: Session = Depends(get_db)):
         .order_by(models.Item.event_datetime.desc())
         .all()
     )
-    return [serialize_item(item, viewer_user_id=user_id) for item in items]
+    user = db.query(models.User).filter(models.User.user_id == user_id).first()
+    user_map = {user.user_id: user.name} if user else {}
+    return [serialize_item(item, viewer_user_id=user_id, user_map=user_map) for item in items]
 
 
 # -----------------------------
@@ -741,7 +772,14 @@ def search_items(
         )
 
     items = query.order_by(models.Item.event_datetime.desc()).all()
-    results = [serialize_item(item, viewer_user_id=user_id) for item in items]
+
+    user_ids = list({item.user_id for item in items if item.user_id is not None})
+    user_map = {}
+    if user_ids:
+        users = db.query(models.User).filter(models.User.user_id.in_(user_ids)).all()
+        user_map = {u.user_id: u.name for u in users}
+
+    results = [serialize_item(item, viewer_user_id=user_id, user_map=user_map) for item in items]
 
     return {"total": len(results), "items": results}
 
@@ -867,7 +905,10 @@ def get_item_detail(
     if not item:
         raise HTTPException(status_code=404, detail="アイテムが見つかりません")
 
-    data = serialize_item(item, viewer_user_id=viewer_id)
+    u = db.query(models.User).filter(models.User.user_id == item.user_id).first()
+    user_map = {u.user_id: u.name} if u else {}
+
+    data = serialize_item(item, viewer_user_id=viewer_id, user_map=user_map)
     data["auto_delete_minutes"] = AUTO_DELETE_AFTER_MINUTES
 
     is_approved_requester = False
@@ -959,7 +1000,6 @@ def create_return_request(
     if int(item.user_id) == int(current_user.user_id):
         raise HTTPException(status_code=400, detail="自分の投稿には返却申請できません")
 
-    # 「チャットで相談して決める」場合のみ、本人しか知り得ない情報の入力を必須にする
     is_chat_method = "チャット" in (payload.contact_method or "")
     clean_message = (payload.message or "").strip()
 
@@ -1103,7 +1143,6 @@ def update_return_request_status(
     if payload.status in ("APPROVED", "REJECTED") and not is_owner:
         raise HTTPException(status_code=403, detail="本人確認の承認・却下は拾得者（登録者）のみ実行できます")
 
-    # 「チャットで相談して決める」場合のみ、拾得者が「本人と認める（APPROVED）」を行った後に完了可能
     is_chat_method = "チャット" in (req.contact_method or "")
     if payload.status == "COMPLETED" and is_chat_method and req.status != "APPROVED":
         raise HTTPException(status_code=400, detail="チャット相談の場合は、拾得者が「本人と認める（承認）」を行った後に返却完了にできます")
@@ -1164,7 +1203,6 @@ def get_return_messages(
     if not req:
         raise HTTPException(status_code=404, detail="返却申請が見つかりません")
 
-    # 厳格なJWTアクセス制限：拾得者（owner_user_id）と返還申請者（requester_user_id）の2人以外は閲覧不可
     if int(req.owner_user_id) != int(current_user.user_id) and int(req.requester_user_id) != int(current_user.user_id):
         raise HTTPException(status_code=403, detail="このチャット履歴を閲覧する権限がありません（当事者のみ閲覧可能）")
 
@@ -1212,7 +1250,6 @@ def create_return_message(
     if not req:
         raise HTTPException(status_code=404, detail="返却申請が見つかりません")
 
-    # 厳格なJWTアクセス制限：拾得者（owner_user_id）と返還申請者（requester_user_id）の2人以外は送信不可
     if int(req.owner_user_id) != int(current_user.user_id) and int(req.requester_user_id) != int(current_user.user_id):
         raise HTTPException(status_code=403, detail="このチャットにメッセージを送信する権限がありません（当事者のみ送信可能）")
 

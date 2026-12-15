@@ -8,6 +8,31 @@
   <link rel="stylesheet" href="css/found-items.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="js/api.js"></script>
+  <style>
+    /* AIマッチングボタンの視認性改善 */
+    .btn-ai-match {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 10px 18px;
+      background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%);
+      color: #ffffff !important;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.02em;
+      border-radius: 10px;
+      text-decoration: none;
+      box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+    .btn-ai-match:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 16px rgba(79, 70, 229, 0.38);
+      filter: brightness(1.06);
+      color: #ffffff !important;
+    }
+  </style>
 </head>
 <body>
 
@@ -34,7 +59,7 @@
       </div>
 
       <div class="top-nav-buttons">
-        <a href="match-results.html" class="btn-ai-match">AIマッチングを見る</a>
+        <a href="match-results.html" class="btn-ai-match">✨ AIマッチングを見る</a>
         <a href="mypage.html" class="btn-back-mypage">マイページへ戻る</a>
       </div>
     </div>
