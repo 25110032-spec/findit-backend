@@ -59,19 +59,54 @@
     const radios = document.querySelectorAll('input[name="contact_method"]');
     const facilityGroup = document.getElementById("facility-location-group");
     const locInput = document.getElementById("preferred_location");
+    const proofWrapper = document.getElementById("proof-box-wrapper");
+    const proofLabel = document.getElementById("proof-label");
+    const proofGuide = document.getElementById("proof-guide-text");
+    const proofTextarea = document.getElementById("proof_message");
+    const submitBtn = document.getElementById("submitRequestBtn");
 
     const updateVisibility = () => {
       const checked = document.querySelector('input[name="contact_method"]:checked');
-      if (!checked || !facilityGroup) return;
-      if (checked.value === "チャットで相談して決める") {
-        facilityGroup.style.opacity = "0.65";
-        if (locInput) {
-          locInput.placeholder = "チャットで相談して決める場合は空欄でOK";
-        }
-      } else {
-        facilityGroup.style.opacity = "1";
-        if (locInput) {
-          locInput.placeholder = "例：岡山駅 遺失物窓口 / 大学事務局窓口";
+      if (!checked) return;
+
+      const isChatMode = checked.value === "チャットで相談して決める";
+
+      if (facilityGroup) {
+        facilityGroup.style.opacity = isChatMode ? "0.65" : "1";
+      }
+      if (locInput && isChatMode) {
+        locInput.placeholder = "チャットで相談して決める場合は空欄でOK";
+      } else if (locInput) {
+        locInput.placeholder = "例：岡山駅 遺失物窓口 / 大学事務局窓口";
+      }
+
+      if (proofWrapper && proofLabel && proofGuide && proofTextarea) {
+        if (isChatMode) {
+          proofWrapper.style.background = "#f0f9ff";
+          proofWrapper.style.borderColor = "#bae6fd";
+          proofLabel.style.color = "#0369a1";
+          proofLabel.innerHTML =
+            '🔐 持ち主しか知り得ない情報（本人確認用の回答・質問事項） <span class="req-badge">必須</span>';
+          proofGuide.style.color = "#0c4a6e";
+          proofGuide.innerHTML =
+            "窓口を通さずチャットで相談して決める場合は、拾得者が真の持ち主か判断できるよう<strong>写真には写っていない本人しか知らない特徴</strong>（待ち受け画面、中身のカード名、落とした正確な時間帯など）を必ず入力してください。";
+          proofTextarea.required = true;
+          proofTextarea.placeholder =
+            "例：待ち受け画面は黒猫の写真です / 中に〇〇銀行のキャッシュカードと学生証が入っています / 12月15日の11時10分頃に本町のコンビニ前で落としました。";
+          if (submitBtn) submitBtn.textContent = "本人確認情報を送信して返却を申し込む";
+        } else {
+          proofWrapper.style.background = "#f8fafc";
+          proofWrapper.style.borderColor = "#cbd5e1";
+          proofLabel.style.color = "#334155";
+          proofLabel.innerHTML =
+            '📝 連絡事項・特徴メモ <span class="req-badge" style="background:#e2e8f0;color:#475569;">任意</span>';
+          proofGuide.style.color = "#475569";
+          proofGuide.innerHTML =
+            "※交番・警察署や施設窓口での受け取りの場合、<strong>本人確認は窓口の担当者が行うため入力は任意</strong>です。受け取り予定日や連絡事項があればご記入ください。";
+          proofTextarea.required = false;
+          proofTextarea.placeholder =
+            "例：明日17時頃に窓口へ受け取りに行く予定です。（空欄のままでも申し込めます）";
+          if (submitBtn) submitBtn.textContent = "窓口受け取りで返却を申し込む";
         }
       }
     };
@@ -99,7 +134,7 @@
             🚔 貴重品のため「交番・警察署での受け取り」または「チャットで相談して決める」を選択できます
           </p>
           <p style="margin:0;font-size:13px;color:#78350f;">
-            届け出先：<strong>${escapeHtml(stationName)}</strong>
+            届け出先：<strong>${escapeHtml(stationName)}</strong>（窓口受け取りの場合、本人確認は窓口担当者が行います）
           </p>
         </div>
         <label class="radio-card">
@@ -166,7 +201,6 @@
       const rawImg = item.image_url || item.imageUrl;
       const imgUrl = rawImg && rawImg.startsWith("/") ? `${RETURN_API_BASE}${rawImg}` : rawImg;
 
-      // ぼかし無しで鮮明に表示
       const thumbHtml = imgUrl
         ? `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(item.name)}" class="target-thumb">`
         : `<div class="target-thumb">画像なし</div>`;
@@ -294,8 +328,13 @@
     if (formPanel) formPanel.style.display = "none";
     if (chatPanel) chatPanel.style.display = "block";
 
+    const methodText = req.contact_method || req.contactMethod || "";
+    const isChatMethod = methodText.includes("チャット");
+
     const statusMap = {
-      PENDING: "⏳ 本人確認中（拾得者が持ち主かどうか審査中）",
+      PENDING: isChatMethod
+        ? "⏳ 本人確認中（拾得者が持ち主かどうか審査中）"
+        : "🏢 窓口受け取り調整中（窓口で身分証提示のうえ受け取り）",
       APPROVED: "✅ 本人確認済み（受け渡し日時・場所を調整中）",
       COMPLETED: "🎉 返却完了",
       REJECTED: "❌ 見送り（本人確認不一致のため拒否）",
@@ -303,7 +342,6 @@
     };
     const statusLabel = statusMap[req.status] || req.status;
 
-    const methodText = req.contact_method || req.contactMethod || "";
     const isClosedState =
       req.status === "COMPLETED" || req.status === "REJECTED" || req.status === "BLOCKED";
 
@@ -317,7 +355,7 @@
     const policeStationName =
       item?.police_station || req.preferred_location || req.preferredLocation || "チャットで相談して決定";
 
-    const trustBadgeHtml = isOwner
+    const trustBadgeHtml = isOwner && isChatMethod
       ? req.has_prior_lost_report
         ? `<div style="margin:8px 0;padding:8px 12px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;color:#166534;font-size:12.5px;font-weight:700;">
              ✅ 信頼度指標：この申請者は拾得物登録より前に同じカテゴリの「落し物（LOST）」を事前登録しています。
@@ -329,12 +367,30 @@
 
     let actionButtonsHtml = "";
     if (!isClosedState) {
-      if (isOwner) {
+      if (!isChatMethod) {
+        // 交番・警察署・施設窓口受け取りの場合：窓口の担当者が本人確認を行うため、すぐに受け取り完了操作が可能
+        actionButtonsHtml = `
+          <div style="margin-top:12px;padding:12px;background:#f0fdf4;border:1px solid #86efac;border-radius:10px;">
+            <p style="margin:0 0 8px;font-size:12.5px;font-weight:700;color:#166534;">
+              🏢 窓口受け取りのため、本人確認は窓口の担当者が行います。身分証を持参して窓口で受け取った後、下の完了ボタンを押してください。
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="markCompleteBtn" style="height:38px;padding:0 16px;background:#0d9488;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
+                🎉 窓口での受け取り・返却完了にする
+              </button>
+              ${isOwner ? `
+                <button type="button" id="rejectReqBtn" style="height:38px;padding:0 16px;background:#ffffff;color:#dc2626;border:1px solid #fca5a5;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
+                  見送り（キャンセル）
+                </button>` : ""}
+            </div>
+          </div>`;
+      } else if (isOwner) {
+        // チャット相談（拾得者側）
         if (req.status === "PENDING") {
           actionButtonsHtml = `
             <div style="margin-top:12px;padding:12px;background:#f0f9ff;border:1px solid #7dd3fc;border-radius:10px;">
               <p style="margin:0 0 8px;font-size:12.5px;font-weight:700;color:#0369a1;">
-                👇 申請者の「本人確認情報」やチャットでの回答を確認し、持ち主本人と認める場合は承認してください（承認後に返却完了へ進めます）。
+                👇 申請者の「本人確認情報」やチャットでの回答を確認し、持ち主本人と認める場合は承認してください（承認後に受け渡し・完了へ進めます）。
               </p>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button type="button" id="approveReqBtn" style="height:38px;padding:0 16px;background:#0284c7;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
@@ -354,6 +410,7 @@
             </div>`;
         }
       } else {
+        // チャット相談（申請者側）
         if (req.status === "PENDING") {
           actionButtonsHtml = `
             <div style="margin-top:12px;padding:10px 12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;color:#475569;font-size:12.5px;font-weight:600;">
@@ -365,7 +422,7 @@
               <button type="button" id="markCompleteBtn" style="height:38px;padding:0 16px;background:#0d9488;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">
                 🎉 受け取り完了にする
               </button>
-              <span style="font-size:12px;color:#0f766e;font-weight:700;">※拾得者により本人確認が承認されました！チャットで受け渡し場所・日時を決定してください。</span>
+              <span style="font-size:12px;color:#0f766e;font-weight:700;">※拾得者により本人確認が承認されました！非対面（コインロッカー・着払い等）の受け渡し方法をご相談ください。</span>
             </div>`;
         }
       }
@@ -379,7 +436,7 @@
            </p>`
         : req.status === "REJECTED"
           ? `<p style="margin-top:10px;padding:8px 12px;background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;color:#b91c1c;font-size:12.5px;font-weight:700;">
-               ❌ この返却申請は特徴が一致しない等の理由により見送り（拒否）となりました（再申請不可）。
+               ❌ この返却申請は見送り（拒否）となりました（再申請不可）。
              </p>`
           : req.status === "BLOCKED"
             ? `<p style="margin-top:10px;padding:8px 12px;background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;color:#b91c1c;font-size:12.5px;font-weight:700;">
@@ -387,13 +444,15 @@
                </p>`
             : "";
 
+    const proofTitle = isChatMethod ? "🔐 本人確認用の回答（持ち主しか知らない情報）" : "📝 連絡事項・メモ";
+
     if (summaryBox) {
       summaryBox.innerHTML = `
         <strong>【返却申請の内容】</strong>（ステータス：${escapeHtml(statusLabel)}）<br>
         ・受け取り方法：<strong>${escapeHtml(methodText)}</strong><br>
-        ・希望日時／予定日：${escapeHtml(req.preferred_datetime || req.preferredDatetime || "チャットで相談")}<br>
+        ・希望日時／予定日：${escapeHtml(req.preferred_datetime || req.preferredDatetime || "未指定")}<br>
         ・施設窓口／受け渡し候補：${escapeHtml(policeStationName)}<br>
-        ・🔐 本人確認用の回答（持ち主しか知らない情報）：<span style="background:#fef9c3;padding:2px 6px;border-radius:4px;font-weight:700;">${escapeHtml(req.proof_message || req.message)}</span>
+        ・${proofTitle}：<span style="background:#fef9c3;padding:2px 6px;border-radius:4px;font-weight:700;">${escapeHtml(req.proof_message || req.message)}</span>
         ${trustBadgeHtml}
         ${actionButtonsHtml}
         ${statusNoticeHtml}
@@ -421,7 +480,7 @@
           rejectBtn.disabled = true;
           updateRequestStatus(
             "REJECTED",
-            "特徴が一致しない等の理由でこの返却申請を見送り（拒否）にしますか？（相手は再申請できなくなります）"
+            "この返却申請を見送り（拒否）にしますか？（相手は再申請できなくなります）"
           );
         });
       }
@@ -460,7 +519,7 @@
       lastRenderedMessageCount = messages.length;
 
       if (messages.length === 0) {
-        listEl.innerHTML = '<p style="font-size:13px;color:#64748b;margin:0;">まだメッセージはありません。持ち主かどうか確認するための質問や、承認後の受け渡し場所・日時の相談を送信できます。</p>';
+        listEl.innerHTML = '<p style="font-size:13px;color:#64748b;margin:0;">まだメッセージはありません。預け先窓口や受理番号の共有、コインロッカー・着払い等の相談を送信できます。</p>';
         return;
       }
 
@@ -518,17 +577,18 @@
         const preferredDatetime = document.getElementById("preferred_datetime").value.trim();
         const preferredLocation = document.getElementById("preferred_location").value.trim();
         const proofMessage = document.getElementById("proof_message").value.trim();
+        const isChatMode = method === "チャットで相談して決める";
 
-        if (!proofMessage) {
+        if (isChatMode && !proofMessage) {
           msgEl.style.color = "#dc2626";
-          msgEl.textContent = "持ち主しか知り得ない情報（本人確認用の特徴）は必須入力です。";
+          msgEl.textContent = "「チャットで相談して決める」場合は、持ち主しか知り得ない情報（本人確認用の特徴）の入力が必要です。";
           return;
         }
 
         btnEl.disabled = true;
         btnEl.textContent = "送信中...";
         msgEl.style.color = "#0284c7";
-        msgEl.textContent = "本人確認情報を送信しています...";
+        msgEl.textContent = "申請を送信しています...";
 
         try {
           const res = await fetch(
@@ -541,7 +601,7 @@
                 contact_method: method,
                 preferred_datetime: preferredDatetime,
                 preferred_location: preferredLocation,
-                message: proofMessage
+                message: proofMessage || "窓口にて身分証提示・特徴確認のうえ受け取ります。"
               })
             }
           );
@@ -560,7 +620,7 @@
           msgEl.style.color = "#dc2626";
           msgEl.textContent = err.message || "送信に失敗しました。";
           btnEl.disabled = false;
-          btnEl.textContent = "本人確認情報を送信して返却を申し込む";
+          btnEl.textContent = isChatMode ? "本人確認情報を送信して返却を申し込む" : "窓口受け取りで返却を申し込む";
         }
       });
     }
