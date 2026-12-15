@@ -398,7 +398,7 @@ class ReturnRequestCreate(BaseModel):
     contact_method: str
     preferred_datetime: Optional[str] = None
     preferred_location: Optional[str] = None
-    message: str
+    message: Optional[str] = ""
 
 
 class ReturnRequestStatusUpdate(BaseModel):
@@ -1006,7 +1006,7 @@ def delete_item(
 
 
 # -----------------------------
-# 返却手続き申請 ＆ チャット連携API（厳格なJWTアクセス制御・なりすまし防止・モデレーション付き）
+# 返却手続き申請 ＆ チャット連携API（厳格なJWTアクセス制御・窓口受け取り任意化・モデレーション付き）
 # -----------------------------
 @app.post("/api/v1/items/{item_identifier}/return-requests")
 def create_return_request(
@@ -1022,10 +1022,20 @@ def create_return_request(
     if int(item.user_id) == int(current_user.user_id):
         raise HTTPException(status_code=400, detail="自分の投稿には返却申請できません")
 
-    if not payload.message or len(payload.message.strip()) < 5:
-        raise HTTPException(status_code=400, detail="持ち主しか知り得ない情報（本人確認の詳細）を5文字以上で入力してください")
+    # 「チャットで相談して決める」場合のみ、本人しか知り得ない情報の入力を必須にする
+    is_chat_method = "チャット" in (payload.contact_method or "")
+    clean_message = (payload.message or "").strip()
 
-    is_safe, block_reason = ai.check_message_safety(payload.message)
+    if is_chat_method and len(clean_message) < 5:
+        raise HTTPException(
+            status_code=400,
+            detail="「チャットで相談して決める」場合は、持ち主しか知り得ない情報（本人確認の詳細）を5文字以上で入力してください",
+        )
+
+    if not clean_message:
+        clean_message = "窓口にて身分証提示・特徴確認のうえ受け取ります。"
+
+    is_safe, block_reason = ai.check_message_safety(clean_message)
     if not is_safe:
         raise HTTPException(status_code=400, detail=f"送信がブロックされました：{block_reason}")
 
@@ -1061,7 +1071,7 @@ def create_return_request(
         contact_method=payload.contact_method,
         preferred_datetime=payload.preferred_datetime,
         preferred_location=payload.preferred_location,
-        proof_message=payload.message.strip(),
+        proof_message=clean_message,
         status="PENDING",
     )
     db.add(new_req)
@@ -1156,8 +1166,10 @@ def update_return_request_status(
     if payload.status in ("APPROVED", "REJECTED") and not is_owner:
         raise HTTPException(status_code=403, detail="本人確認の承認・却下は拾得者（登録者）のみ実行できます")
 
-    if payload.status == "COMPLETED" and req.status != "APPROVED":
-        raise HTTPException(status_code=400, detail="拾得者が「本人と認める（承認）」を行った後に返却完了にできます")
+    # 「チャットで相談して決める」場合のみ、拾得者が「本人と認める（APPROVED）」を行った後に完了可能
+    is_chat_method = "チャット" in (req.contact_method or "")
+    if payload.status == "COMPLETED" and is_chat_method and req.status != "APPROVED":
+        raise HTTPException(status_code=400, detail="チャット相談の場合は、拾得者が「本人と認める（承認）」を行った後に返却完了にできます")
 
     req.status = payload.status
     if payload.status == "COMPLETED":

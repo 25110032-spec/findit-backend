@@ -33,7 +33,7 @@
     <div class="page-heading">
       <span class="pill-teal">返却手続き・受け取り申請</span>
       <h1>返却手続き・受け渡し調整</h1>
-      <p>本人しか知らない特徴を入力して申請し、拾得者が本人と認めた場合に返却手続きへ進めます。</p>
+      <p>窓口での受け取り、またはチャットでの非対面受け渡し（コインロッカー・着払い等）を選択して手続きを進めます。</p>
     </div>
 
     <!-- 対象アイテム概要カード -->
@@ -82,24 +82,23 @@
           </div>
         </div>
 
-        <div class="form-group" style="background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 12px; padding: 14px;">
-          <label for="proof_message" class="form-label" style="color: #0369a1;">
-            🔐 持ち主しか知り得ない情報（本人確認用の回答・質問事項） <span class="req-badge">必須</span>
+        <div class="form-group" id="proof-box-wrapper" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px;">
+          <label for="proof_message" class="form-label" id="proof-label" style="color: #334155;">
+            📝 連絡事項・特徴メモ <span id="proof-badge" class="req-badge" style="background:#e2e8f0;color:#475569;">任意</span>
           </label>
-          <p style="margin: 0 0 8px; font-size: 12.5px; color: #0c4a6e; line-height: 1.5;">
-            拾得者が真の持ち主かどうかを判断するため、<strong>写真には写っていない本人しか知らない特徴</strong>（例：スマホの待ち受け画面、キーホルダーの種類の詳細、中に入っているカードの名前、落とした正確な時間帯など）を具体的に入力してください。
+          <p id="proof-guide-text" style="margin: 0 0 8px; font-size: 12.5px; color: #475569; line-height: 1.5;">
+            ※交番・警察署や施設窓口での受け取りの場合、<strong>本人確認は窓口の担当者が行うため入力は任意</strong>です。受け取り予定日や連絡事項があればご記入ください。
           </p>
           <textarea
             id="proof_message"
             class="form-textarea"
-            rows="4"
-            required
-            placeholder="例：待ち受け画面は黒猫の写真です / 中に〇〇銀行のキャッシュカードと学生証が入っています / 12月15日の11時10分頃に本町のコンビニ前で落としました。"
+            rows="3"
+            placeholder="例：明日17時頃に窓口へ受け取りに行く予定です。（任意）"
           ></textarea>
         </div>
 
         <button type="submit" id="submitRequestBtn" class="btn-submit-main">
-          本人確認情報を送信して返却を申し込む
+          返却手続きを申し込む
         </button>
         <div id="submit-status-msg" class="status-feedback" role="status"></div>
       </form>
@@ -110,7 +109,7 @@
       <div class="chat-header-row" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
         <div>
           <span class="pill-blue">当事者限定 受け渡し連絡チャット</span>
-          <h2 class="section-title" style="margin: 6px 0 0;">拾得者・申請者との本人確認＆受け渡し相談</h2>
+          <h2 class="section-title" style="margin: 6px 0 0;">拾得者・申請者との受け渡し連絡</h2>
         </div>
         <button
           type="button"
@@ -141,7 +140,7 @@
           type="text"
           id="chatMessageInput"
           class="form-input"
-          placeholder="本人確認の追加質問や、預け先窓口・コインロッカー・着払い発送などの相談を入力..."
+          placeholder="預け先窓口・受理番号の共有や、コインロッカー・着払い発送などの相談を入力..."
           required
         />
         <button type="submit" id="chatSendBtn" class="btn-chat-send">送信</button>
