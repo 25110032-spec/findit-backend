@@ -6,6 +6,7 @@
   <title>拾得物一覧・検索 | FIND IT</title>
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/found-items.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="js/api.js"></script>
 </head>
 <body>
@@ -66,7 +67,7 @@
 
         <div class="search-row">
           <div class="search-group">
-            <label for="locationInput">拾得場所</label>
+            <label for="locationInput">拾得場所（文字検索）</label>
             <input type="text" id="locationInput" placeholder="例：岡山駅、図書館、中央改札..." />
           </div>
 
@@ -79,6 +80,35 @@
             <button type="submit" class="btn-search">検索する</button>
             <button type="button" id="resetBtn" class="btn-reset">クリア</button>
           </div>
+        </div>
+
+        <!-- ★地図で位置・検索範囲を指定するエリア -->
+        <div style="margin-top: 14px; padding-top: 14px; border-top: 1px solid #e2e8f0;">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px;">
+            <label style="margin: 0; font-weight: 700; font-size: 14px; color: #0f172a;">
+              🗺️ 地図から検索エリアを指定（任意）
+            </label>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+              <label for="radiusSelect" style="margin: 0; font-size: 13px; color: #475569;">検索半径:</label>
+              <select id="radiusSelect" style="padding: 5px 8px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 13px; background: #fff;">
+                <option value="200">200m 以内</option>
+                <option value="500" selected>500m 以内</option>
+                <option value="1000">1km 以内</option>
+                <option value="2000">2km 以内</option>
+                <option value="5000">5km 以内</option>
+              </select>
+              <button type="button" id="useCurrentLocBtn" style="padding: 5px 10px; font-size: 12px; font-weight: 600; border-radius: 6px; border: 1px solid #0284c7; background: #f0f9ff; color: #0284c7; cursor: pointer;">
+                📍 現在地を指定
+              </button>
+              <button type="button" id="clearMapFilterBtn" style="display: none; padding: 5px 10px; font-size: 12px; font-weight: 600; border-radius: 6px; border: 1px solid #cbd5e1; background: #f8fafc; color: #475569; cursor: pointer;">
+                エリア指定を解除
+              </button>
+            </div>
+          </div>
+          <p id="mapFilterStatus" style="margin: 0 0 8px; font-size: 12px; color: #64748b;">
+            地図上の探したい場所をクリックすると、その周辺（半径内）の拾得物に絞り込めます。
+          </p>
+          <div id="searchAreaMap" style="width: 100%; height: 240px; border-radius: 10px; border: 1px solid #cbd5e1; z-index: 1;"></div>
         </div>
       </form>
     </section>
@@ -94,6 +124,7 @@
     </section>
   </main>
 
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="js/found-items.js"></script>
 </body>
 </html>
