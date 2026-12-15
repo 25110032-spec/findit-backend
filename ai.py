@@ -18,7 +18,7 @@ from google.genai import types
 
 load_dotenv()
 
-GEMINI_MODEL = ""gemini-3.5-flash-lite"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 ALLOWED_CATEGORIES = [
     "財布",
