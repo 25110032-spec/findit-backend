@@ -35,7 +35,6 @@ async function loadFoundItems() {
   if (category && category !== "ALL") params.append("category", category);
   if (location) params.append("location", location);
   if (color) params.append("color", color);
-  // バックエンド側でも自分の投稿を除外させる
   if (loginUserId !== null) params.append("exclude_user_id", String(loginUserId));
 
   gridEl.innerHTML = '<p class="status-message">拾得物を検索しています...</p>';
@@ -49,7 +48,6 @@ async function loadFoundItems() {
     const data = await res.json();
     const rawItems = data.items || [];
 
-    // フロント側でも念のためログイン中のユーザーの投稿を除外（他人の投稿のみ残す）
     const items = loginUserId !== null
       ? rawItems.filter((item) => {
           const ownerId = item.user_id ?? item.userId;
@@ -88,6 +86,7 @@ async function loadFoundItems() {
           : `<p class="item-desc">詳細メモなし</p>`;
 
         const targetId = item.public_id || item.item_id;
+        const finderName = item.finder_name || item.user_name || "登録ユーザー";
 
         return `
           <article class="item-card">
@@ -100,6 +99,7 @@ async function loadFoundItems() {
                 ${colorTag}
               </div>
               <h2 class="item-title">${escapeHtml(item.name)}</h2>
+              <p class="item-meta">👤 拾得者: <strong>${escapeHtml(finderName)}</strong></p>
               <p class="item-meta">📍 拾得場所: ${escapeHtml(item.location)}</p>
               <p class="item-meta">🕒 拾得日時: ${dt}</p>
               ${descHtml}

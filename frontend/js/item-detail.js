@@ -115,7 +115,7 @@ async function fetchItemDetail() {
           }
         } else if (guideText && (policeStation || isValuable)) {
           const stationText = policeStation ? `「${policeStation}」` : "届け出先の交番・警察署";
-          guideText.textContent = `このアイテムは貴重品のため、トラブル防止の観点から${stationText}での受け取りとなります。返却手続き画面から確認・連絡を進めてください。`;
+          guideText.textContent = `このアイテムは貴重品のため、${stationText}またはチャットで本人確認のうえ受け渡し調整を行います。返却手続き画面へ進んでください。`;
         }
       }
     }
@@ -137,25 +137,9 @@ function renderItemDetail(item, isMyPost) {
     ? `${API_BASE_URL}${rawImg}`
     : rawImg;
 
-  // なりすまし防止：拾得物で、投稿者本人でも承認済み申請者でもない場合は画像をぼかす
-  const shouldBlurImage = Boolean(
-    imageUrl &&
-    item.item_type === "FOUND" &&
-    !isMyPost &&
-    !item.is_approved_requester
-  );
-
+  // 画像のぼかしを解除し、常に鮮明表示
   const imageHtml = imageUrl
-    ? shouldBlurImage
-      ? `
-        <div style="position:relative;overflow:hidden;border-radius:12px;margin-bottom:14px;">
-          <img src="${escapeHtml(imageUrl)}" alt="登録画像（なりすまし防止のためぼかし表示）" class="detail-image" style="filter:blur(12px);transform:scale(1.06);margin-bottom:0;">
-          <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,0.35);color:#fff;font-size:13px;font-weight:700;padding:12px;text-align:center;">
-            🔒 なりすまし防止のため画像をぼかしています（本人確認承認後に鮮明表示されます）
-          </div>
-        </div>
-      `
-      : `<img src="${escapeHtml(imageUrl)}" alt="登録画像" class="detail-image">`
+    ? `<img src="${escapeHtml(imageUrl)}" alt="登録画像" class="detail-image">`
     : "";
 
   const statusText = STATUS_LABELS[item.status] || item.status || "不明";
@@ -164,6 +148,8 @@ function renderItemDetail(item, isMyPost) {
     ? new Date(rawDate).toLocaleString("ja-JP")
     : "未設定";
   const elapsedLabel = calcElapsedDaysLabel(rawDate, item.item_type);
+  const finderName = item.finder_name || item.user_name || "登録ユーザー";
+  const posterLabel = item.item_type === "LOST" ? "登録者（落とし主）" : "拾得者（登録ユーザー）";
 
   const isValuable = VALUABLE_CATEGORIES.includes(item.category);
   const policeStation = (item.police_station || "").trim();
@@ -191,7 +177,6 @@ function renderItemDetail(item, isMyPost) {
     `
     : "";
 
-  // 投稿者本人のみ閲覧可能な秘密の特徴行
   const secretRowHtml = isMyPost
     ? `
       <tr>
@@ -203,7 +188,7 @@ function renderItemDetail(item, isMyPost) {
       ? `
         <tr>
           <th>🔒 本人確認用の秘密の特徴</th>
-          <td style="color:#0369a1;font-size:13px;">設定済み（返却申請時に一致確認を行います）</td>
+          <td style="color:#0369a1;font-size:13px;">設定済み（返却申請時に持ち主しか知らない情報を入力して照合します）</td>
         </tr>
       `
       : "";
@@ -219,6 +204,10 @@ function renderItemDetail(item, isMyPost) {
       <tr>
         <th>公開ID</th>
         <td>${escapeHtml(item.publicId || item.public_id || targetId)}</td>
+      </tr>
+      <tr>
+        <th>${posterLabel}</th>
+        <td><strong>👤 ${escapeHtml(finderName)}</strong></td>
       </tr>
       <tr>
         <th>名称</th>
