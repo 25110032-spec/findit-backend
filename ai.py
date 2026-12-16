@@ -5,6 +5,7 @@ import base64
 import mimetypes
 import unicodedata
 import math
+import time
 import urllib.request
 from difflib import SequenceMatcher
 from typing import List, Optional
@@ -18,7 +19,12 @@ from google.genai import types
 
 load_dotenv()
 
-GEMINI_MODEL = "gemini-3.5-flash-lite"
+# 優先順に並べる（上が混雑503のとき自動的に次のモデルへ切り替える）
+GEMINI_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemini-3-flash-preview",
+]
 
 ALLOWED_CATEGORIES = [
     "財布",
@@ -39,6 +45,32 @@ def _get_client() -> Optional[genai.Client]:
     if not api_key:
         return None
     return genai.Client(api_key=api_key)
+
+
+def _generate_with_retry(client: genai.Client, contents, config: types.GenerateContentConfig):
+    """503混雑・429一時制限時にリトライおよび別モデルへの自動切り替えを行う"""
+    last_error = None
+    for model_name in GEMINI_MODELS:
+        for attempt in range(2):
+            try:
+                return client.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=config,
+                )
+            except Exception as e:
+                last_error = e
+                err_str = str(e)
+                # 503(混雑) や 429(一時制限) なら少し待ってリトライ、だめなら次のモデルへ
+                if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str:
+                    print(f"[GEMINI RETRY] model={model_name} attempt={attempt + 1} err={err_str[:120]}")
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                # 404(モデル未対応) の場合はすぐ次のモデルへ
+                if "404" in err_str or "NOT_FOUND" in err_str:
+                    break
+                raise e
+    raise last_error
 
 
 class MatchEvaluation(BaseModel):
@@ -92,8 +124,8 @@ def analyze_item_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> dic
 - color は代表的な日本語の色名（10文字以内）にすること。
 - description は外見の特徴（素材、形状、ロゴの有無など）を簡潔にまとめること（個人情報は含めない）。
 """
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
+        response = _generate_with_retry(
+            client,
             contents=[img_part, prompt],
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -165,8 +197,8 @@ def check_message_safety(message_text: str) -> tuple[bool, str]:
 対象メッセージ：
 「{text}」
 """
-            response = client.models.generate_content(
-                model=GEMINI_MODEL,
+            response = _generate_with_retry(
+                client,
                 contents=[prompt],
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
@@ -293,8 +325,8 @@ def _calculate_match_with_gemini(client: genai.Client, lost, found):
         contents.append(found_img_part)
     contents.append(prompt)
 
-    response = client.models.generate_content(
-        model=GEMINI_MODEL,
+    response = _generate_with_retry(
+        client,
         contents=contents,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
