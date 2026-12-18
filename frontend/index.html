@@ -9,49 +9,75 @@
 </head>
 <body>
 
-  <header>
+  <header class="site-header">
     <div class="header-inner">
       <a href="index.html" class="logo-wrap">
         <span class="logo-dot"></span>
         <span class="logo-text">FIND IT</span>
       </a>
+      <nav class="header-links">
+        <a href="#story">使い方</a>
+        <a href="#features">特徴</a>
+        <a href="#flow">ご利用の流れ</a>
+      </nav>
       <div class="nav-actions" id="headerNav">
-        <a href="login.html" class="btn-header-login">ログイン</a>
         <a href="signup.html" class="btn-header-register">新規登録</a>
+        <a href="login.html" class="btn-header-login">ログイン</a>
       </div>
     </div>
   </header>
 
-  <!-- 表紙ヒーロー（写真の上はキャッチコピーだけにしてすっきり表示） -->
+  <!-- 1. 表紙ヒーロー（写真の上はキャッチコピーだけ） -->
   <section class="cover-wrapper">
     <div class="cover-hero">
       <div class="cover-hero-caption">
-        <h1>大切なものに、もう一度出会える場所。</h1>
+        <h1>拾った優しさを、そのまま持ち主へ。</h1>
       </div>
     </div>
 
-    <!-- バッジ・説明文・ボタンは写真の下のバーへ配置 -->
+    <!-- 写真の下のバー（サービス説明＋メインCTA） -->
     <div class="cover-bottom-bar">
       <div class="cover-bottom-lead">
-        <p class="cover-bottom-title">AI落とし物マッチングサービス「FIND IT」</p>
-        <p class="cover-bottom-desc">写真・特徴・場所からAIが自動で照合し、安全な返却までサポートします。</p>
+        <p class="cover-bottom-title">
+          <span class="brand-accent">FIND IT</span> AI落とし物マッチングサービス
+        </p>
         <div class="cover-trust-row">
-          <span class="cover-trust-badge">✓ AI画像・特徴照合</span>
-          <span class="cover-trust-badge">✓ メール認証対応</span>
-          <span class="cover-trust-badge">✓ 登録無料</span>
+          <span>✓ AI画像・特徴照合</span>
+          <span>✓ メール認証対応</span>
+          <span>✓ 登録無料</span>
         </div>
       </div>
 
       <div class="hero-buttons" id="heroButtons">
-        <a href="signup.html" class="btn-primary">新規登録はこちら</a>
-        <a href="login.html" class="btn-secondary">ログイン</a>
+        <a href="signup.html" class="btn-pill-grad">今すぐ無料ではじめる</a>
       </div>
     </div>
   </section>
 
-  <!-- 使い方説明（PC操作中の写真＋吹き出し） -->
-  <section class="story-section">
-    <h2 class="section-title">こんなふうに使えます</h2>
+  <!-- 2. 2つの注目バナー（参考画像2枚目風） -->
+  <section class="promo-section">
+    <div class="promo-grid">
+      <a href="signup.html" class="promo-card promo-blue">
+        <div class="promo-badge">AI機能</div>
+        <h3>写真や特徴を登録するだけ！<br>AIが自動で一致候補を発見</h3>
+        <span class="promo-btn">登録してみる →</span>
+      </a>
+
+      <a href="#features" class="promo-card promo-teal">
+        <div class="promo-badge">安心設計</div>
+        <h3>貴重品は警察・施設窓口のみ<br>安全チェックでトラブル防止</h3>
+        <span class="promo-btn">しくみを見る →</span>
+      </a>
+    </div>
+  </section>
+
+  <!-- 3. 使い方紹介（PC写真＋吹き出し） -->
+  <section class="story-section" id="story">
+    <div class="lp-heading">
+      <span class="lp-heading-sub">HOW TO USE</span>
+      <h2>こんなふうに使えます</h2>
+    </div>
+
     <div class="story-card">
       <div class="story-photo-wrap">
         <img
@@ -63,7 +89,7 @@
 
       <div>
         <div class="speech-bubble">
-          <span class="speech-bubble-tag">💡 使い方はとてもカンタン！</span>
+          <span class="speech-bubble-tag">使い方はとてもカンタン！</span>
           <h3>「あれ、どこで落としたっけ…？」<br>そんな時はまず FIND IT で検索・登録！</h3>
           <p>
             なくした物の特徴や場所を入力しておけば、誰かが拾得物を登録したときにAIが自動で照合。「これかも！」という候補がすぐに見つかります。
@@ -75,23 +101,14 @@
             <div class="story-point-icon">🔍</div>
             <div>
               <strong>AIが画像・特徴から自動マッチング</strong>
-              <p>写真や色、場所、日時をもとに、落とし物と拾得物の一致度をAIが判定します。</p>
+              <p>写真・色・場所・日時をもとに、落とし物と拾得物の一致度を判定します。</p>
             </div>
           </div>
-
           <div class="story-point-item">
             <div class="story-point-icon">🛡️</div>
             <div>
-              <strong>本人確認＆AI安全チェックで安心</strong>
-              <p>持ち主しか知らない情報で本人確認を行い、AIの補助判定やチャット監視でトラブルを防ぎます。</p>
-            </div>
-          </div>
-
-          <div class="story-point-item">
-            <div class="story-point-icon">📦</div>
-            <div>
-              <strong>窓口受け取り・非対面調整に対応</strong>
-              <p>貴重品は交番・警察署の窓口で確実に受け取り。それ以外はチャットで安全に受け渡しを相談できます。</p>
+              <strong>持ち主しか知らない情報で本人確認</strong>
+              <p>AIによる照合スコアで、本当に持ち主かどうかを安心して確認できます。</p>
             </div>
           </div>
         </div>
@@ -99,30 +116,77 @@
     </div>
   </section>
 
-  <section class="section">
-    <h2 class="section-title">ご利用の流れ</h2>
-    <div class="grid-3">
-      <div class="step-card">
-        <div class="step-label">STEP 1</div>
-        <h3>アカウント情報の入力</h3>
-        <p>ユーザー名・メールアドレス・パスワードを入力し、認証コードを発行します。</p>
+  <!-- 4. ポイント①・②（参考画像4・5枚目のカラーカード風） -->
+  <section class="points-section" id="features">
+    <div class="lp-heading">
+      <span class="lp-heading-sub">FIND IT のここがすごい！</span>
+      <div class="point-pill">ポイント 1</div>
+      <h2>AIと安全設計で、安心して返却できる</h2>
+    </div>
+
+    <div class="feature-card-grid">
+      <div class="feature-color-card card-cyan">
+        <div class="feature-card-icon">🤖</div>
+        <h3>AIが秘密のメモと申請内容を自動照合</h3>
+        <p>持ち主が登録した特徴（秘密メモ）と返却申請の内容をAIが比較し、本人らしさをスコアと理由でサポート表示します。</p>
       </div>
-      <div class="step-card">
-        <div class="step-label">STEP 2</div>
-        <h3>メール認証コードの確認</h3>
-        <p>発行された6桁の認証コードを入力して本人確認を完了します。</p>
+
+      <div class="feature-color-card card-sky">
+        <div class="feature-card-icon">🏛️</div>
+        <h3>貴重品は公的窓口での受け取りに限定</h3>
+        <p>財布・身分証・鍵・スマートフォンなどの貴重品はチャット受け渡しを禁止し、警察署や施設窓口での安全な返却を徹底します。</p>
       </div>
-      <div class="step-card">
-        <div class="step-label">STEP 3</div>
-        <h3>マイページから利用開始</h3>
-        <p>ログイン後、マイページから各種検索や登録機能をご利用いただけます。</p>
+
+      <div class="feature-color-card card-teal">
+        <div class="feature-card-icon">📍</div>
+        <h3>地図から場所を直感的に登録・検索</h3>
+        <p>現在地周辺を地図に表示して、落とした場所・拾った場所をピンで正確に共有できます。</p>
       </div>
     </div>
   </section>
 
-  <footer>
-    &copy; FIND IT
-  </footer>
+  <!-- 5. ご利用の流れ（3ステップ） -->
+  <section class="flow-section" id="flow">
+    <div class="lp-heading">
+      <span class="lp-heading-sub">さっそく使ってみよう！</span>
+      <div class="point-pill">ポイント 2</div>
+      <h2>かんたん3ステップで利用開始</h2>
+    </div>
+
+    <div class="grid-3">
+      <div class="step-card step-card-lp">
+        <div class="step-label">STEP 1</div>
+        <h3>アカウント情報の入力</h3>
+        <p>ユーザー名・メールアドレス・パスワードを入力し、認証コードを発行します。</p>
+      </div>
+      <div class="step-card step-card-lp">
+        <div class="step-label">STEP 2</div>
+        <h3>メール認証コードの確認</h3>
+        <p>発行された6桁の認証コードを入力して本人確認を完了します。</p>
+      </div>
+      <div class="step-card step-card-lp">
+        <div class="step-label">STEP 3</div>
+        <h3>マイページから利用開始</h3>
+        <p>ログイン後、マイページから落とし物・拾い物の登録やAIマッチングをご利用いただけます。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. 下部CTA＋フッター（参考画像6枚目の波形デザイン風） -->
+  <section class="bottom-cta">
+    <div class="bottom-cta-wave">
+      <svg viewBox="0 0 1440 120" preserveAspectRatio="none">
+        <path d="M0,64 C360,120 1080,0 1440,64 L1440,120 L0,120 Z"></path>
+      </svg>
+    </div>
+    <div class="bottom-cta-body">
+      <p class="bottom-cta-sub">今すぐ、</p>
+      <h2>FIND IT を始めよう！</h2>
+      <a href="signup.html" class="btn-cta-white">今すぐ無料ではじめる</a>
+      <p class="bottom-cta-login">アカウントをお持ちの方は <a href="login.html">ログイン</a></p>
+      <div class="lp-footer-copy">&copy; FIND IT</div>
+    </div>
+  </section>
 
   <script src="js/api.js"></script>
   <script src="js/index.js"></script>
