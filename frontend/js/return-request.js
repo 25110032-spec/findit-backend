@@ -170,7 +170,7 @@
     if (isPoliceOnlyItem(item)) {
       const stationName = item.police_station
         ? item.police_station
-        : "届け出先の交番・警察署（チャットで確認）";
+        : "届け出先の交番・警察署（受付で確認）";
       const methodValue = item.police_station
         ? `交番・警察署での受け取り（届け出先：${item.police_station}）`
         : "交番・警察署での受け取り";
@@ -178,19 +178,15 @@
       radioGrid.innerHTML = `
         <div style="background:#fffbeb;border:1px solid #f59e0b;border-radius:10px;padding:12px 14px;margin-bottom:6px;grid-column:1/-1;">
           <p style="margin:0 0 4px;font-size:13px;font-weight:800;color:#b45309;">
-            🚔 貴重品のため「交番・警察署での受け取り」または「チャットで相談して決める」を選択できます
+            🚔 貴重品（身分証・財布など）のため「交番・警察署での受け取り」のみ選択できます
           </p>
           <p style="margin:0;font-size:13px;color:#78350f;">
-            届け出先：<strong>${escapeHtml(stationName)}</strong>（窓口受け取りの場合、本人確認は窓口担当者が行います）
+            届け出先：<strong>${escapeHtml(stationName)}</strong>（トラブル防止のため、本人確認は警察署などの窓口担当者が行います）
           </p>
         </div>
-        <label class="radio-card">
+        <label class="radio-card" style="grid-column:1/-1;">
           <input type="radio" name="contact_method" value="${escapeHtml(methodValue)}" checked />
-          <span>交番・警察署での受け取り</span>
-        </label>
-        <label class="radio-card">
-          <input type="radio" name="contact_method" value="チャットで相談して決める" />
-          <span>💬 チャットで相談して決める</span>
+          <span>🚔 交番・警察署での受け取り</span>
         </label>
       `;
 
