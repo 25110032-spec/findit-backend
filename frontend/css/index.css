@@ -85,6 +85,17 @@ body {
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.48);
 }
 
+/* 表紙写真の右下に出す注釈 */
+.cover-image-note {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
 /* 写真下のバー */
 .cover-bottom-bar {
   display: flex;
@@ -529,6 +540,12 @@ body {
 
   .cover-hero-caption {
     padding-bottom: 22px;
+  }
+
+  .cover-image-note {
+    right: 12px;
+    bottom: 8px;
+    font-size: 0.68rem;
   }
 
   .cover-bottom-bar {
