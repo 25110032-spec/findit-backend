@@ -1035,7 +1035,7 @@ def delete_item(
 
 
 # -----------------------------
-# 返却手続き申請 ＆ チャット連携API（厳格なJWTアクセス制御・窓口受け取り任意化・モデレーション・AI本人確認補助付き）
+# 返却手続き申請 ＆ チャット連携API（厳格なJWTアクセス制御・貴重品窓口限定・モデレーション・AI本人確認補助付き）
 # -----------------------------
 @app.post("/api/v1/items/{item_identifier}/return-requests")
 def create_return_request(
@@ -1053,6 +1053,18 @@ def create_return_request(
 
     is_chat_method = "チャット" in (payload.contact_method or "")
     clean_message = (payload.message or "").strip()
+
+    # 貴重品（財布・身分証・鍵・スマートフォン等）は警察署・交番などの窓口受け取りのみ許可
+    police_only_categories = {"財布", "カード・身分証", "身分証", "鍵", "スマートフォン"}
+    is_police_only = (
+        item.category in police_only_categories
+        or any(kw in f"{item.category}{item.name}" for kw in ("財布", "身分証", "免許証", "マイナンバー", "パスポート", "学生証", "保険証"))
+    )
+    if is_police_only and is_chat_method:
+        raise HTTPException(
+            status_code=400,
+            detail="貴重品（財布・身分証など）は、トラブル防止のため交番・警察署などの窓口受け取りのみ選択できます。",
+        )
 
     if is_chat_method and len(clean_message) < 5:
         raise HTTPException(
