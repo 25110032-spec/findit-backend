@@ -1,0 +1,303 @@
+/* =========================================
+   ホーム画面（index.html）専用スタイル
+   ========================================= */
+
+/* 表紙ヒーロー（角丸の大きな写真＋下のバーにボタン類） */
+.cover-wrapper {
+  max-width: 1120px;
+  margin: 24px auto 0;
+  padding: 0 20px;
+}
+
+.cover-hero {
+  position: relative;
+  height: clamp(380px, 56vw, 560px);
+  border-radius: 24px;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background-image: linear-gradient(
+      180deg,
+      rgba(15, 23, 42, 0.04) 0%,
+      rgba(15, 23, 42, 0.12) 55%,
+      rgba(15, 23, 42, 0.58) 100%
+    ),
+    url("../images/3054.jpeg");
+  background-size: cover;
+  /* 2人の顔とイヤホンを渡す手元の両方が収まりやすい位置 */
+  background-position: center 48%;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.12);
+}
+
+.cover-hero-caption {
+  text-align: center;
+  padding: 0 20px 36px;
+  width: 100%;
+}
+
+.cover-hero-caption h1 {
+  margin: 0;
+  font-size: clamp(24px, 3.8vw, 42px);
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
+}
+
+/* 写真の下に配置するアクションバー（説明・ボタン・バッジ） */
+.cover-bottom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 22px 6px 10px;
+}
+
+.cover-bottom-lead {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cover-bottom-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+}
+
+.cover-bottom-desc {
+  font-size: 13.5px;
+  color: #475569;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.cover-trust-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.cover-trust-badge {
+  background: #e0f2fe;
+  color: #0369a1;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cover-bottom-bar .hero-buttons {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.cover-bottom-bar .btn-primary {
+  border-radius: 999px;
+  padding: 13px 28px;
+  font-size: 15px;
+}
+
+.cover-bottom-bar .btn-secondary {
+  border-radius: 999px;
+  padding: 13px 24px;
+  font-size: 15px;
+  background: #ffffff;
+  color: var(--accent-blue);
+  border: 1.5px solid var(--accent-blue);
+}
+
+.cover-bottom-bar .btn-secondary:hover {
+  background: #f0f9ff;
+}
+
+/* 使い方紹介（写真＋吹き出し）セクション */
+.story-section {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 56px 20px 24px;
+}
+
+.story-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 24px;
+  padding: 36px;
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  gap: 36px;
+  align-items: center;
+}
+
+.story-photo-wrap {
+  position: relative;
+}
+
+.story-photo {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  object-position: center 40%;
+  border-radius: 18px;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.12);
+  display: block;
+}
+
+.speech-bubble {
+  position: relative;
+  background: #ffffff;
+  border: 2px solid var(--accent-blue);
+  border-radius: 18px;
+  padding: 18px 22px;
+  box-shadow: 0 8px 24px rgba(2, 132, 199, 0.1);
+  margin-bottom: 20px;
+}
+
+.speech-bubble::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 32px;
+  border-width: 10px 14px 10px 0;
+  border-style: solid;
+  border-color: transparent var(--accent-blue) transparent transparent;
+}
+
+.speech-bubble::after {
+  content: "";
+  position: absolute;
+  left: -10px;
+  top: 34px;
+  border-width: 8px 12px 8px 0;
+  border-style: solid;
+  border-color: transparent #ffffff transparent transparent;
+}
+
+.speech-bubble-tag {
+  display: inline-block;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 8px;
+}
+
+.speech-bubble h3 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  color: #0f172a;
+  line-height: 1.4;
+}
+
+.speech-bubble p {
+  margin: 0;
+  font-size: 14.5px;
+  color: #475569;
+  line-height: 1.7;
+}
+
+.story-points {
+  display: grid;
+  gap: 12px;
+}
+
+.story-point-item {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.story-point-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #f0f9ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.story-point-item strong {
+  display: block;
+  font-size: 14.5px;
+  color: #0f172a;
+  margin-bottom: 2px;
+}
+
+.story-point-item p {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+  line-height: 1.5;
+}
+
+/* スマホ対応 */
+@media (max-width: 820px) {
+  .cover-wrapper {
+    margin-top: 14px;
+    padding: 0 14px;
+  }
+
+  .cover-hero {
+    height: 440px;
+    border-radius: 18px;
+    background-position: center 42%;
+  }
+
+  .cover-hero-caption {
+    padding-bottom: 24px;
+  }
+
+  .cover-bottom-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .cover-bottom-bar .hero-buttons {
+    width: 100%;
+  }
+
+  .cover-bottom-bar .hero-buttons a {
+    flex: 1;
+    text-align: center;
+  }
+
+  .story-card {
+    grid-template-columns: 1fr;
+    padding: 24px;
+    gap: 24px;
+  }
+
+  .story-photo {
+    max-height: 380px;
+  }
+
+  .speech-bubble::before {
+    left: 32px;
+    top: -14px;
+    border-width: 0 10px 14px 10px;
+    border-color: transparent transparent var(--accent-blue) transparent;
+  }
+
+  .speech-bubble::after {
+    left: 34px;
+    top: -10px;
+    border-width: 0 8px 12px 8px;
+    border-color: transparent transparent #ffffff transparent;
+  }
+}
