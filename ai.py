@@ -101,6 +101,12 @@ class MessageModerationResult(BaseModel):
     )
 
 
+class OwnershipVerifyResult(BaseModel):
+    score: int = Field(description="申請内容が持ち主本人のものである可能性（0〜100の整数）")
+    verdict: str = Field(description="HIGH（一致度高）/ MEDIUM（要確認）/ LOW（不一致の可能性）のいずれか")
+    reason: str = Field(description="拾得者向けの簡潔な判定根拠（日本語1〜2文。非公開メモの具体的な文言はそのままオウム返ししない）")
+
+
 def analyze_item_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> dict:
     """アップロード画像から名称・カテゴリ・色・特徴をAI自動抽出"""
     client = _get_client()
@@ -213,6 +219,62 @@ def check_message_safety(message_text: str) -> tuple[bool, str]:
             print(f"[MODERATION FALLBACK] {type(e).__name__}: {e}")
 
     return True, ""
+
+
+def verify_ownership_proof(
+    item_name: str,
+    description: Optional[str],
+    secret_note: Optional[str],
+    proof_message: str,
+) -> tuple[Optional[int], Optional[str], Optional[str]]:
+    """
+    拾得者の非公開メモ(secret_note)と申請者の本人確認メッセージ(proof_message)を照合する。
+    戻り値: (score, verdict, reason)
+    """
+    if not secret_note or not secret_note.strip():
+        return None, None, "拾得者の非公開メモが未登録のため、AI本人確認はスキップされました。"
+
+    client = _get_client()
+    if not client:
+        return None, None, None
+
+    try:
+        prompt = f"""
+あなたは遺失物管理アプリの本人確認補助AIです。
+【拾得者の非公開メモ（持ち主しか知り得ない情報）】と【申請者の回答】を照合し、
+申請者が本物の持ち主である可能性を評価してください。
+
+【ルール】
+- 表記ゆれや言い換え（例：「学生証」と「大学のIDカード」「黒の財布」と「ブラックのウォレット」）は柔軟に一致とみなす。
+- 非公開メモの具体的な内容と矛盾する場合や、誰でも言えそうな曖昧な回答（「大切にしているものです」等）は score を低くする。
+- verdict は score >= 75 なら "HIGH"、40〜74 なら "MEDIUM"、39以下なら "LOW" にする。
+- reason は拾得者が承認/却下を判断するための簡潔なヒントにする（100文字以内）。
+
+【対象アイテム】
+- 名称: {item_name}
+- 公開説明: {description or "なし"}
+
+【拾得者の非公開メモ（極秘）】
+{secret_note}
+
+【申請者の本人確認メッセージ】
+{proof_message}
+"""
+        response = _generate_with_retry(
+            client,
+            contents=[prompt],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=OwnershipVerifyResult,
+                temperature=0.1,
+            ),
+        )
+        res = OwnershipVerifyResult.model_validate_json(response.text)
+        score = max(0, min(100, int(res.score)))
+        return score, res.verdict, res.reason
+    except Exception as e:
+        print(f"[OWNERSHIP VERIFY FALLBACK] {type(e).__name__}: {e}")
+        return None, None, None
 
 
 def extract_hsv_features(image_bytes: bytes) -> Optional[str]:
